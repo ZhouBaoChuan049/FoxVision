@@ -1,7 +1,0 @@
-<RCC>
-    <qresource prefix="/">
-        <file>image/logo/AppLogo.png</file>
-        <file>image/logo/StartUpPageLogo.png</file>
-        <file>image/background/background.png</file>
-    </qresource>
-</RCC>
