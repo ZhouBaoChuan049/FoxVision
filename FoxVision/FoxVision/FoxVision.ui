@@ -30,11 +30,7 @@
     <number>25</number>
    </property>
    <item>
-    <widget class="QWidget" name="contentWidget" native="true">
-     <property name="styleSheet">
-      <string notr="true">background-color: #FFFFFF;</string>
-     </property>
-    </widget>
+    <widget class="QWidget" name="contentWidget" native="true"/>
    </item>
   </layout>
  </widget>

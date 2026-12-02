@@ -6,15 +6,16 @@ StartUpPage::StartUpPage(QDialog *parent)
     this->setWindowFlags(Qt::FramelessWindowHint | Qt::Tool);
     this->setWindowTitle("");
     this->setAttribute(Qt::WA_TranslucentBackground);
-    //目标：物理分辨率 3072x1920 下可见区域 2364x1460，顶点 (286,146)
-    //系统缩放 200%，Qt 逻辑坐标 = 物理坐标 / 2，故窗口 1232x780，顶点 (118,48)
-    this->setFixedSize(1232,780);
+    //目标：物理分辨率 3072x1920 下可见区域 2402x1601
+    //系统缩放 200%，Qt 逻辑坐标 = 物理坐标 / 2，故窗口 1251x851
+    this->setFixedSize(1251,851);
     this->move(118,48);
 
-    //白色底板，四周留出阴影空间，可见区域 1182x730
+    //底板四周留出阴影空间，可见区域 1201x801
     panel = new QWidget(this);
-    panel->setGeometry(25,25,1182,730);
-    panel->setStyleSheet("background-color : #000000");
+    panel->setGeometry(25,25,1201,801);
+    //8px 圆角：顶层窗口透明，圆角外侧自然透明，阴影会沿圆角轮廓生成
+    panel->setStyleSheet("background-color: #000000; border-radius: 8px;");
 
     SetShadow();
     SetLogo();
@@ -25,10 +26,10 @@ StartUpPage::StartUpPage(QDialog *parent)
 void StartUpPage::SetShadow()
 {
     QGraphicsDropShadowEffect* shadow = new QGraphicsDropShadowEffect(this);
-    shadow->setBlurRadius(25);
-    shadow->setOffset(0, 3);
-    shadow->setColor(QColor(0, 0, 0, 110));
-    panel->setGraphicsEffect(shadow);
+    shadow->setBlurRadius(25); //	控制阴影边缘的模糊程度
+    shadow->setOffset(0, 3);  //  阴影偏移
+    shadow->setColor(QColor(0, 0, 0, 110)); //阴影颜色
+    panel->setGraphicsEffect(shadow); // 设置阴影
 }
 
 //Logo设置
