@@ -1,8 +1,3 @@
-
-# =========================
-# Qt Build Files
-# =========================
-
 # Build directories
 build/
 cmake-build-*/
@@ -25,26 +20,20 @@ Makefile
 *.dll
 *.exe
 
-
-
 # CMake generated files
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
 compile_commands.json
 
-# =========================
 # IDE
-# =========================
-
 .vscode/
 .idea/
 
-# =========================
-# OS
-# =========================
 
+# OS
 .DS_Store
 Thumbs.db
+
 # Qt Creator
 .qtcreator/
