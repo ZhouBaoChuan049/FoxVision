@@ -1,0 +1,257 @@
+syntax = "proto3" ;
+package APIMessage ;
+option cc_generic_services = true;
+import "Base.proto";
+
+//临时登录请求与响应消息结构
+message TempLoginRequest{
+    optional string RequestId = 1;
+}
+message TempLoginResult{
+    optional string SessionId = 1;
+}
+message TempLoginResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    TempLoginResult Result = 4;
+}
+//会话登录请求与响应消息结构
+message SessionLoginRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+}
+message SessionLoginResult{
+    optional string IsGuest = 1;//是否为游客
+}
+message SessionLoginResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    SessionLoginResult Result = 4;
+}
+//获取邮箱验证码
+message GetEmailCodeRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string Email = 3; //用户的邮箱
+}
+message GetEmailCodeResult{
+    optional string EmailCodeId = 1;
+}
+message GetEmailCodeResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    GetEmailCodeResult Result = 4;//验证码Id
+}
+//验证码登录
+message EmailCodeLoginRequest {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string Email = 3;
+    optional string VerifyCode = 4; //验证码
+    optional string EmailCodeId = 5;
+};
+message EmailCodeLoginResponse {
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//密码登录
+message PassWordLoginRequest {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string UserName = 3;
+    optional string PassWord = 4; 
+};
+message PassWordLoginResponse {
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//退出登录
+message LogoutRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+}
+message LogoutResult{
+    optional string SessionId = 1;
+}
+message LogoutResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    LogoutResult Result = 4;
+}
+//设置用户头像
+message SetAvatarRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string FileId = 3;
+}
+message SetAvatarResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//设置用户昵称
+message SetNickNameRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string NickName = 3;
+}
+message SetNickNameResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//设置用户密码
+message SetPassWordRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string PassWord = 3;
+}
+message SetPassWordResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//设置用户状态
+message SetUserStatusRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string UserId = 3;
+    optional int32 UserStatus = 4;
+}
+message SetUserStatusResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+
+//获取用户详细信息
+message GetUserInfoRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string UserId = 3;
+}
+message GetUserInfoResult{
+    UserInfo Userinfo = 1;
+}
+message GetUserInfoResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    GetUserInfoResult Result = 4;
+}
+//新增关注
+message NewFollowRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string UserId = 3;
+}
+message NewFollowResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//取消关注
+message DeleteFollowRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string UserId = 3;
+}
+message DeleteFollowResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//新增管理员
+message NewAdminRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    AdminInfo Admininfo = 3;
+}
+message NewAdminResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//删除管理员
+message DeleteAdminRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string UserId = 3;
+}
+message DeleteAdminResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//编辑管理员
+message SetAdminRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    AdminInfo Admininfo = 3;
+}
+message SetAdminResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+}
+//通过手机号获取管理员信息
+message GetAdminRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string Email = 3;
+}
+message GetAdminResult{
+    AdminInfo Admininfo = 1;
+}
+message GetAdminResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    GetAdminResult  Result = 4;
+}
+//获取管理员列表
+message GetAdminListRequest{
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional int32  PageIndex = 3; // 当前请求的页码用于分页查询
+    optional int32  PageCount = 4; // 每页查询的管理员数量
+    optional int32  UserStatus = 5;
+}
+message GetAdminListResult{
+    optional int32 TotalCount = 1;
+    repeated AdminInfo AdminList = 2; 
+    // 可重复字段,也就是数组 类似于vector<AdminInfo> AdminList;
+}
+message GetAdminListResponse{
+    optional string RequestId = 1;
+    optional int32  ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    GetAdminListResult Result = 4;
+}
+
+service UserService {
+    rpc TempLogin(TempLoginRequest)           returns (TempLoginResponse);
+    rpc SessionLogin(SessionLoginRequest)     returns (SessionLoginResponse);
+    rpc GetEmailCode(GetEmailCodeRequest)     returns (GetEmailCodeResponse);
+    rpc EmailCodeLogin(EmailCodeLoginRequest) returns (EmailCodeLoginResponse);
+    rpc PassWordLogin(PassWordLoginRequest)   returns (PassWordLoginResponse);
+    rpc Logout(LogoutRequest)                 returns (LogoutResponse);
+    rpc SetAvatar(SetAvatarRequest)           returns (SetAvatarResponse);
+    rpc SetNickName(SetNickNameRequest)       returns (SetNickNameResponse);
+    rpc SetPassWord(SetPassWordRequest)       returns (SetPassWordResponse);
+    rpc SetUserStatus(SetUserStatusRequest)   returns (SetUserStatusResponse);
+    rpc GetUserInfo(GetUserInfoRequest)       returns (GetUserInfoResponse);
+    rpc NewFollow(NewFollowRequest)           returns (NewFollowResponse);
+    rpc DeleteFollow(DeleteFollowRequest)     returns (DeleteFollowResponse);
+    rpc NewAdmin(NewAdminRequest)             returns (NewAdminResponse);
+    rpc DeleteAdmin(DeleteAdminRequest)       returns (DeleteAdminResponse);
+    rpc SetAdmin(SetAdminRequest)             returns (SetAdminResponse);
+    rpc GetAdmin(GetAdminRequest)             returns (GetAdminResponse);
+    rpc GetAdminList(GetAdminListRequest)     returns (GetAdminListResponse);
+}

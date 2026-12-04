@@ -1,0 +1,264 @@
+syntax = "proto3";
+package api_message;
+option cc_generic_services = true;
+import "base.proto";
+
+//新增视频信息请求与响应消息结构
+message NewVideoReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional NewVideoInfo VideoInfo = 3;
+};
+message NewVideoRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+};
+
+//视频删除
+message RemoveVideoReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string VideoId = 3;
+};
+message RemoveVideoRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+}
+
+//点赞判断
+message JudgeLikeReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string VideoId = 3;
+};
+message JudgeLikeResult {
+    optional bool IsLike = 1;
+};
+message JudgeLikeRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+    JudgeLikeResult Result = 4;
+};
+
+//点赞操作
+message setLikeReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string VideoId = 3;
+};
+message setLikeRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+};
+
+// 播放操作
+message PlayVideoReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string VideoId = 3;
+};
+message PlayVideoRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+};
+
+//新增视频弹幕
+message newBarrageReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string VideoId = 3;
+    optional BarrageInfo Barrageinfo = 4;
+};
+message newBarrageRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+};
+
+//获取视频弹幕列表
+message getBarrageListReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string VideoId = 3;
+};
+message getBarrageListResult {
+    repeated BarrageInfo BarrageList = 1;
+};
+message getBarrageListRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+    getBarrageListResult Result = 4;
+};
+
+//视频审核
+message checkVideoReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string VideoId = 3;
+    optional bool CheckResult = 4;
+};
+message checkVideoRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+};
+
+//视频上架
+message saleVideoReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string VideoId = 3;
+};
+message saleVideoRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+};
+
+//视频下架
+message haltVideoReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string VideoId = 3;
+};
+message haltVideoRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+};
+
+//获取用户视频列表
+message userVideoListReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string UserId = 3;
+    optional int32 PageIndex = 4;
+    optional int32 PageCount = 5;
+    optional int32 VideoStatus = 6;
+};
+message userVideoListResult {
+    optional int32 TotalCount = 1;
+    repeated VideoInfo VideoList = 2;
+};
+message userVideoListRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+    userVideoListResult Result = 4;
+};
+
+//获取状态视频列表
+message StatusVideoListReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional int32 VideoStatus = 3;
+    optional int32 PageIndex = 4;
+    optional int32 PageCount = 5;
+    optional string LastVideoId = 6;
+};
+message StatusVideoListResult {
+    optional int32 TotalCount = 1;
+    repeated VideoInfo VideoList = 2;
+};
+message StatusVideoListRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+    StatusVideoListResult Result = 4;
+};
+
+//获取主页视频列表
+message AllVideoListReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional int32 PageIndex = 3;
+    optional int32 PageCount = 4;
+};
+message AllVideoListResult {
+    repeated VideoInfo VideoList = 2;
+};
+message AllVideoListRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+    AllVideoListResult Result = 4;
+};
+
+//获取分类视频列表 
+message TypeVideoListReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional int32 VideoTypeId = 3;
+    optional int32 PageIndex = 4;
+    optional int32 PageCount = 5;
+};
+message TypeVideoListResult {
+    repeated VideoInfo VideoList = 2;
+};
+message TypeVideoListRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+    TypeVideoListResult Result = 4;
+};
+
+//获取标签视频列表
+message TagVideoListReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional int32 VideoTag = 3;
+    optional int32 PageIndex = 4;
+    optional int32 PageCount = 5;
+};
+message TagVideoListResult {
+    repeated VideoInfo VideoList = 2;
+};
+message TagVideoListRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+    TagVideoListResult Result = 4;
+};
+
+//获取搜索视频列表 
+message keyVideoListReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string SearchKey = 3;
+    optional int32 PageIndex = 4;
+    optional int32 PageCount = 5;
+};
+message keyVideoListResult {
+    repeated VideoInfo VideoList = 2;
+};
+message keyVideoListRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMsg = 3;
+    keyVideoListResult Result = 4;
+};
+
+service VideoService {
+    rpc NewVideo (NewVideoReq)                returns (NewVideoRsp);
+    rpc RemoveVideo (RemoveVideoReq)          returns (RemoveVideoRsp);
+    rpc JudgeLike (JudgeLikeReq)              returns (JudgeLikeRsp);
+    rpc SetLike (setLikeReq)                  returns (setLikeRsp);
+    rpc SetPlay (PlayVideoReq)                returns (PlayVideoRsp);
+    rpc NewBarrage (newBarrageReq)            returns (newBarrageRsp);
+    rpc GetBarrage (getBarrageListReq)        returns (getBarrageListRsp);
+    rpc CheckVideo (checkVideoReq)            returns (checkVideoRsp);
+    rpc SaleVideo (saleVideoReq)              returns (saleVideoRsp);
+    rpc HaltVideo (haltVideoReq)              returns (haltVideoRsp);
+    rpc UserVideoList (userVideoListReq)      returns (userVideoListRsp);
+    rpc StatusVideoList (StatusVideoListReq)  returns (StatusVideoListRsp);
+    rpc AllVideoList (AllVideoListReq)        returns (AllVideoListRsp);
+    rpc TypeVideoList (TypeVideoListReq)      returns (TypeVideoListRsp);
+    rpc TagVideoList (TagVideoListReq)        returns (TagVideoListRsp);
+    rpc KeyVideoList (keyVideoListReq)        returns (keyVideoListRsp);
+};
