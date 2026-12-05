@@ -1,7 +1,7 @@
 syntax = "proto3";
-package api_message;
+package APIMessage;
 option cc_generic_services = true;
-import "base.proto";
+import "Base.proto";
 
 //新增视频信息请求与响应消息结构
 message NewVideoReq {
@@ -71,8 +71,7 @@ message PlayVideoRsp {
 message newBarrageReq {
     optional string RequestId = 1;
     optional string SessionId = 2;
-    optional string VideoId = 3;
-    optional BarrageInfo Barrageinfo = 4;
+    optional BarrageInfo BarrageInfo = 4;
 };
 message newBarrageRsp {
     optional string RequestId = 1;

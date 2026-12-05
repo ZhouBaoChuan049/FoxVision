@@ -1,7 +1,7 @@
 syntax = "proto3";
-package api_message;
+package APIMessage;
 option cc_generic_services = true;
-import "base.proto";
+import "Base.proto";
 
 
 //这是一个Http的图片上传请求结构
@@ -15,7 +15,7 @@ message HttpUploadImageRsp {
 message UploadImageReq {
     optional string RequestId = 1;
     optional string SessionId = 2;
-    FileInfo Fileinfo = 3;
+    FileInfo FileInfo = 3;
 };
 message UploadImageResult {
     optional string FileId = 1;
@@ -52,7 +52,7 @@ message HttpUploadVideoRsp {
 message UploadVideoReq {
     optional string RequestId = 1;
     optional string SessionId = 2;
-    FileInfo Fileinfo = 3;
+    FileInfo FileInfo = 3;
 };
 message UploadVideoResult {
     optional string FileId = 1;
@@ -82,7 +82,7 @@ message DownloadVideoRsp {
 };
 
 service FileService {
-    rpc UploadPhoto (UploadImageReq) returns (UploadImageRsp);
+    rpc UploadPhoto (UploadImageReq)     returns (UploadImageRsp);
     rpc DownloadPhoto (DownloadImageReq) returns (DownloadImageRsp);
     rpc UploadVideo (HttpUploadVideoReq) returns (HttpUploadVideoRsp);
     rpc DownloadVideo (DownloadVideoReq) returns (DownloadVideoRsp);

@@ -22,7 +22,7 @@ message SessionLoginRequest{
     optional string SessionId = 2;
 }
 message SessionLoginResult{
-    optional string IsGuest = 1;//是否为游客
+    optional bool IsGuest = 1;//是否为游客
 }
 message SessionLoginResponse{
     optional string RequestId = 1;
@@ -137,7 +137,7 @@ message GetUserInfoRequest{
     optional string UserId = 3;
 }
 message GetUserInfoResult{
-    UserInfo Userinfo = 1;
+    UserInfo UserInfo = 1;
 }
 message GetUserInfoResponse{
     optional string RequestId = 1;
@@ -171,7 +171,7 @@ message DeleteFollowResponse{
 message NewAdminRequest{
     optional string RequestId = 1;
     optional string SessionId = 2;
-    AdminInfo Admininfo = 3;
+    AdminInfo AdminInfo = 3;
 }
 message NewAdminResponse{
     optional string RequestId = 1;
@@ -193,21 +193,21 @@ message DeleteAdminResponse{
 message SetAdminRequest{
     optional string RequestId = 1;
     optional string SessionId = 2;
-    AdminInfo Admininfo = 3;
+    AdminInfo AdminInfo = 3;
 }
 message SetAdminResponse{
     optional string RequestId = 1;
     optional int32  ErrorCode = 2;
     optional string ErrorMessage = 3;
 }
-//通过手机号获取管理员信息
+//通过邮箱获取管理员信息
 message GetAdminRequest{
     optional string RequestId = 1;
     optional string SessionId = 2;
     optional string Email = 3;
 }
 message GetAdminResult{
-    AdminInfo Admininfo = 1;
+    AdminInfo AdminInfo = 1;
 }
 message GetAdminResponse{
     optional string RequestId = 1;
