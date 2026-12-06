@@ -1,0 +1,50 @@
+#include "BaseData.h"
+
+#include <utility>
+
+namespace FoxVision{
+    //SessionInfo###########################################################################
+    SessionInfo::SessionInfo() = default;
+    SessionInfo::SessionInfo(
+        unsigned long long id,
+        std::string sessionid,
+        odb::nullable<std::string> userid
+    ): _Id(id)
+     , _SessionId(std::move(sessionid))
+     , _UserId(std::move(userid)){}
+
+    void SessionInfo::SetSessionId(const std::string& sessionid){ _SessionId = sessionid; }
+    void SessionInfo::SetUserId(const odb::nullable<std::string>& userid){ _UserId = userid; }
+    unsigned long long SessionInfo::GetId() const{ return _Id; }
+    const std::string& SessionInfo::GetSessionId() const{ return _SessionId; }
+    const odb::nullable<std::string>& SessionInfo::GetUserId() const{ return _UserId; }
+    //SessionInfo End###########################################################################
+
+    //FileInfo###########################################################################
+    FileInfo::FileInfo() = default;
+    FileInfo::FileInfo(unsigned long long id,
+        std::string fileid,
+        std::string uploaduid,
+        std::string path,
+        unsigned int size,
+        std::string mime
+    ): _Id(id)
+     , _FileId(std::move(fileid))
+     , _UpLoadUid(std::move(uploaduid))
+     , _StoragePath(std::move(path))
+     , _FileSize(size)
+     , _FileMime(std::move(mime)){}
+
+    unsigned long long FileInfo::GetId() const{ return _Id; }
+    unsigned int FileInfo::GetFileSize() const{ return _FileSize; }
+    const std::string& FileInfo::GetFileId() const{ return _FileId; }
+    const std::string& FileInfo::GetUploadUid() const{ return _UpLoadUid; }
+    const std::string& FileInfo::GetStoragePath() const{ return _StoragePath; }
+    const std::string& FileInfo::GetFileMime() const{ return _FileMime; }
+    void FileInfo::SetFileId(const std::string& FileId){ _FileId = FileId; }
+    void FileInfo::SetUploadUid(const std::string& UploadUid){ _UpLoadUid = UploadUid; }
+    void FileInfo::SetStoragePath(const std::string& StoragePath){ _StoragePath = StoragePath; }
+    void FileInfo::SetFileSize(unsigned int FileSize){ _FileSize = FileSize; }
+    void FileInfo::SetFileMime(const std::string& FileMime){ _FileMime = FileMime; }
+    //FileInfo###########################################################################
+}

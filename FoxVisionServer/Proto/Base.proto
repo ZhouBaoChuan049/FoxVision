@@ -73,7 +73,7 @@ message AdminInfo {
 //文件信息结构
 message FileInfo {
     optional string FileId = 1;
-    int32           FileSize = 2;
+    int32 FileSize = 2;
     optional string Uploader = 3;
     optional string FileMime = 4;
     optional bytes  FileData = 5;
