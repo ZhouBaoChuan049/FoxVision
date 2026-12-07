@@ -6,14 +6,32 @@ CONFIG += c++17
 # In order to do so, uncomment the following line.
 #DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000    # disables all the APIs deprecated before Qt 6.0.0
 
+# 海报墙（集成自 Demo）：源码位于 wall/ 子目录，include 以 wall/ 为根
+INCLUDEPATH += $$PWD/wall
+
 SOURCES += \
     StartUpPage.cpp \
     main.cpp \
-    FoxVision.cpp
+    FoxVision.cpp \
+    TitleBar.cpp
+
+# 海报墙源码（wall/ 子目录，$$files 展开为绝对路径，规避 qmake glob 相对路径问题）
+SOURCES += $$files($$PWD/wall/app/*.cpp) \
+    $$files($$PWD/wall/core/*.cpp) \
+    $$files($$PWD/wall/scene/*.cpp) \
+    $$files($$PWD/wall/ui/*.cpp) \
+    $$files($$PWD/wall/media/*.cpp)
 
 HEADERS += \
     FoxVision.h \
-    StartUpPage.h
+    StartUpPage.h \
+    TitleBar.h
+
+HEADERS += $$files($$PWD/wall/app/*.h) \
+    $$files($$PWD/wall/core/*.h) \
+    $$files($$PWD/wall/scene/*.h) \
+    $$files($$PWD/wall/ui/*.h) \
+    $$files($$PWD/wall/media/*.h)
 
 FORMS += \
     FoxVision.ui

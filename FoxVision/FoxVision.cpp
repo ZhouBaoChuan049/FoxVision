@@ -1,230 +1,97 @@
 #include "FoxVision.h"
 #include "ui_FoxVision.h"
-#include <QGraphicsDropShadowEffect>
-#include <QVariantAnimation>
+#include "TitleBar.h"
+
+#include "app/PosterWallPage.h"
+
+#include <QBitmap>
 #include <QPropertyAnimation>
-#include <QParallelAnimationGroup>
-#include <QSequentialAnimationGroup>
-#include <QEasingCurve>
+#include <QVariantAnimation>
 #include <QScreen>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QLinearGradient>
-#include <QHBoxLayout>
-#include <QAbstractButton>
 #include <QEnterEvent>
 #include <QResizeEvent>
+#include <QEvent>
 #include <QCursor>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 namespace {
 
-// 顶部栏尺寸约定
-constexpr int kBarHeight     = 32;  // 含上下一共 1px 内边距
-constexpr int kButtonWidth   = 35;
-constexpr int kButtonHeight  = 30;
-constexpr int kButtonSpacing = 16;
-constexpr int kButtonRadius  = 10;
-constexpr int kRightMargin   = 8;   // 关闭按钮右边界到主界面右边界的距离
-constexpr int kCornerRadius  = 8;   // 与主界面圆角保持一致
-constexpr int kShowZone      = 8;   // 鼠标进入上边界 8px 内时呼出顶部栏
-constexpr int kAnimDuration  = 320; // 顶部栏滑入/滑出动画时长（ms）
-
 // 主界面窗口尺寸与初始位置（200% 缩放下的逻辑坐标）
-// 物理可见区域 2402x1601，四周各留 25px 阴影空间
-constexpr int kWindowWidth  = 1251;
-constexpr int kWindowHeight = 851;
+// 物理可见区域 2402x1601，四周各留 18px 柔和阴影空间（内容区尺寸保持不变）
+constexpr int kWindowWidth  = 1237;
+constexpr int kWindowHeight = 837;
 constexpr int kWindowX      = 118;
 constexpr int kWindowY      = 48;
 
-constexpr int kShrinkDuration = 300; // 最小化：缩放/移动/淡出时长（ms）
-constexpr int kBounceDuration = 160; // 最小化完成后任务栏图标的轻微弹跳时长（ms）
+constexpr int kCornerRadius = 8;    // 与主界面圆角保持一致
+constexpr int kHideDelayMs  = 130;  // 顶部栏隐藏延迟（100~150ms 区间内）
+constexpr int kShadowMargin = 18;   // 阴影留白；阴影本身淡出，不再是一圈黑边
+constexpr int kShadowSteps = 18;    // 用多层细描边模拟平滑淡出
+constexpr int kShadowMaxAlpha = 44; // 阴影最内侧透明度（很轻）
+constexpr int kWindowAnimMs = 200;  // 最大化/还原/全屏：更短，减少卡顿感知
+constexpr int kMinimizeFadeMs = 300;// 最小化淡出时长（略微放慢，淡出更自然）
 
-// 顶部栏底座：半透明毛玻璃，顶部两角与主界面 8px 圆角对齐
-class TopBar : public QWidget
+// 等比铺满时的中心裁剪源矩形；背景图只会被裁剪，不会被拉伸变形。
+QRectF centeredSourceRect(const QSize &source, const QSize &target)
+{
+    QRectF src(QPointF(0, 0), source);
+    if (source.isEmpty() || target.isEmpty())
+        return src;
+
+    const qreal sourceAspect = qreal(source.width()) / qreal(source.height());
+    const qreal targetAspect = qreal(target.width()) / qreal(target.height());
+    if (sourceAspect > targetAspect) {
+        const qreal w = qreal(source.height()) * targetAspect;
+        src.moveLeft((source.width() - w) / 2.0);
+        src.setWidth(w);
+    } else {
+        const qreal h = qreal(source.width()) / targetAspect;
+        src.moveTop((source.height() - h) / 2.0);
+        src.setHeight(h);
+    }
+    return src;
+}
+
+// 窗口几何动画期间的冻结画面：只画一张 grab() 快照，不让海报墙参与逐帧 relayout。
+class FrozenContentOverlay : public QWidget
 {
 public:
-    explicit TopBar(QWidget *parent = nullptr)
+    explicit FrozenContentOverlay(QWidget *parent)
         : QWidget(parent)
     {
-        // 主界面的白色圆角样式会向下继承，这里显式改回透明，改由 paintEvent 自绘
-        setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+        setObjectName(QStringLiteral("FrozenContentOverlay"));
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        setAttribute(Qt::WA_OpaquePaintEvent, true);
     }
 
-    // 整体透明度手动绘制，避免子控件上的 QGraphicsOpacityEffect 与父控件阴影效果冲突
-    void setBarOpacity(qreal opacity)
+    void setSnapshot(const QPixmap &pixmap)
     {
-        m_opacity = qBound(0.0, opacity, 1.0);
-        update();
-        // 子控件独立绘制，需要一起重绘才能同步淡入淡出
-        const QList<QWidget *> children = findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly);
-        for (QWidget *child : children) {
-            child->update();
-        }
-    }
-    qreal barOpacity() const { return m_opacity; }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setOpacity(m_opacity);
-        painter.setRenderHint(QPainter::Antialiasing);
-
-        const qreal r = kCornerRadius;
-        QPainterPath path;
-        path.moveTo(0, height());
-        path.lineTo(0, r);
-        path.arcTo(QRectF(0, 0, 2 * r, 2 * r), 180, -90);
-        path.lineTo(width() - r, 0);
-        path.arcTo(QRectF(width() - 2 * r, 0, 2 * r, 2 * r), 90, -90);
-        path.lineTo(width(), height());
-        path.closeSubpath();
-
-        // 半透明毛玻璃：低不透明度的深色玻璃，让背景画面透出来
-        QLinearGradient gradient(0, 0, 0, height());
-        gradient.setColorAt(0.0, QColor(28, 38, 55, 50));
-        gradient.setColorAt(1.0, QColor(20, 28, 42, 30));
-        painter.fillPath(path, gradient);
-
-        // 顶部高光 + 底部分隔线，营造玻璃边缘质感
-        painter.setPen(QPen(QColor(255, 255, 255, 34), 1));
-        painter.drawLine(QPointF(kCornerRadius, 0.5), QPointF(width() - kCornerRadius, 0.5));
-        painter.setPen(QPen(QColor(255, 255, 255, 26), 1));
-        painter.drawLine(QPointF(0, height() - 0.5), QPointF(width(), height() - 0.5));
-    }
-
-private:
-    qreal m_opacity = 0.0;
-};
-
-// 顶部栏控制按钮：悬停时关闭按钮变红，其余按钮变为更不透明的毛玻璃
-class TopBarButton : public QAbstractButton
-{
-public:
-    enum Kind { FullScreen, Minimize, Maximize, Close };
-
-    explicit TopBarButton(Kind kind, QWidget *parent = nullptr)
-        : QAbstractButton(parent)
-        , m_kind(kind)
-    {
-        setFixedSize(kButtonWidth, kButtonHeight);
-        setFocusPolicy(Qt::NoFocus);
-        setStyleSheet(QStringLiteral("background: transparent; border: none;"));
-    }
-
-protected:
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    void enterEvent(QEnterEvent *event) override
-#else
-    void enterEvent(QEvent *event) override
-#endif
-    {
-        QAbstractButton::enterEvent(event);
-        update();
-    }
-
-    void leaveEvent(QEvent *event) override
-    {
-        QAbstractButton::leaveEvent(event);
-        update();
-    }
-
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        // 跟随顶部栏整体淡入淡出
-        const TopBar *bar = static_cast<const TopBar *>(parentWidget());
-        painter.setOpacity(bar ? bar->barOpacity() : 1.0);
-
-        const bool hovered = underMouse();
-
-        if (hovered) {
-            // 关闭按钮：悬停变 #E54340；其余按钮：更不透明一点的玻璃
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(m_kind == Close ? QColor(0xE5, 0x43, 0x40)
-                                             : QColor(255, 255, 255, 52));
-            painter.drawRoundedRect(rect(), kButtonRadius, kButtonRadius);
-        }
-
-        // 深色玻璃上使用浅色图标，保证可读性
-        const QColor iconColor = (m_kind == Close && hovered)
-                ? QColor(255, 255, 255)
-                : QColor(238, 243, 250, 235);
-        QPen pen(iconColor, 1.6);
-        pen.setCapStyle(Qt::RoundCap);
-        pen.setJoinStyle(Qt::RoundJoin);
-        painter.setPen(pen);
-        painter.setBrush(Qt::NoBrush);
-
-        const QPointF c(width() / 2.0, height() / 2.0);
-        const qreal s = 5.5;
-
-        switch (m_kind) {
-        case Close:
-            painter.drawLine(c + QPointF(-s, -s), c + QPointF(s, s));
-            painter.drawLine(c + QPointF(-s, s), c + QPointF(s, -s));
-            break;
-        case Minimize:
-            painter.drawLine(c + QPointF(-s, 0), c + QPointF(s, 0));
-            break;
-        case Maximize:
-            painter.drawRect(QRectF(c.x() - s, c.y() - s, 2 * s, 2 * s));
-            break;
-        case FullScreen: {
-            // 四角括号表示全屏
-            const qreal half = 6.5;
-            const qreal arm  = 4.5;
-            painter.drawLine(c + QPointF(-half, -half + arm), c + QPointF(-half, -half));
-            painter.drawLine(c + QPointF(-half, -half), c + QPointF(-half + arm, -half));
-            painter.drawLine(c + QPointF(half - arm, -half), c + QPointF(half, -half));
-            painter.drawLine(c + QPointF(half, -half), c + QPointF(half, -half + arm));
-            painter.drawLine(c + QPointF(-half, half - arm), c + QPointF(-half, half));
-            painter.drawLine(c + QPointF(-half, half), c + QPointF(-half + arm, half));
-            painter.drawLine(c + QPointF(half - arm, half), c + QPointF(half, half));
-            painter.drawLine(c + QPointF(half, half), c + QPointF(half, half - arm));
-            break;
-        }
-        }
-    }
-
-private:
-    Kind m_kind;
-};
-
-// 最小化动画的轻量代理窗口：只绘制一张窗口截图，避免真实窗口逐帧重排
-class MinimizeOverlay : public QWidget
-{
-public:
-    explicit MinimizeOverlay(const QPixmap &snapshot, QWidget *parent = nullptr)
-        : QWidget(parent)
-        , m_snapshot(snapshot)
-    {
-        setWindowFlags(Qt::Tool | Qt::FramelessWindowHint);
-        setAttribute(Qt::WA_TranslucentBackground);
-        setAttribute(Qt::WA_ShowWithoutActivating);
-    }
-
-    void setOverlayOpacity(qreal opacity)
-    {
-        m_opacity = qBound(0.0, opacity, 1.0);
+        m_snapshot = pixmap;
         update();
     }
 
 protected:
     void paintEvent(QPaintEvent *) override
     {
+        if (m_snapshot.isNull())
+            return;
         QPainter painter(this);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.setOpacity(m_opacity);
-        painter.drawPixmap(rect(), m_snapshot);
+        painter.drawPixmap(rect(), m_snapshot, m_snapshot.rect());
     }
 
 private:
     QPixmap m_snapshot;
-    qreal m_opacity = 1.0;
 };
 
 } // namespace
@@ -232,10 +99,6 @@ private:
 FoxVision::FoxVision(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::FoxVision)
-    , m_topBar(nullptr)
-    , m_topBarAnim(nullptr)
-    , m_topBarTargetVisible(false)
-    , m_minimizeAnimating(false)
 {
     ui->setupUi(this);
     SetUi();
@@ -249,25 +112,40 @@ void FoxVision::SetUi()
 
     //目标：物理分辨率 3072x1920 下可见区域 2402x1601
     //系统缩放 200%，Qt 逻辑坐标 = 物理坐标 / 2，故窗口 1251x851（含四周 25px 阴影空间）
-    this->setFixedSize(kWindowWidth, kWindowHeight);
+    this->resize(kWindowWidth, kWindowHeight);
     this->move(kWindowX, kWindowY);
 
-    //阴影效果
-    QGraphicsDropShadowEffect* shadow = new QGraphicsDropShadowEffect(this);
-    shadow->setBlurRadius(25);
-    shadow->setOffset(0, 3);
-    shadow->setColor(QColor(0, 0, 0, 110));
-    ui->contentWidget->setGraphicsEffect(shadow);
+    // 阴影改由 paintEvent 直接画在留白区：不再用 QGraphicsEffect，
+    // 避免它叠在自绘背景上或被内容区 mask 裁掉。
+    UpdateContentMask();
 
-    // contentWidget 覆盖了窗口大部分区域，把它的鼠标事件转发给主窗口处理拖拽
+    // contentWidget 覆盖了窗口大部分区域，把它的鼠标事件转发给主窗口处理拖拽与顶部栏触发
     ui->contentWidget->installEventFilter(this);
     // 不按键也要能收到鼠标移动，用于判断鼠标是否靠近上边界
     ui->contentWidget->setMouseTracking(true);
     this->setMouseTracking(true);
 
-    //主界面背景图
-    m_backgroundPixmap.load(":/image/background/background.png");
+    // 全局按键过滤：全屏时 Esc 由主窗口统一处理（海报墙也会消费按键）。
+    if (QCoreApplication::instance())
+        QCoreApplication::instance()->installEventFilter(this);
+
+    //主界面背景图：使用柔焦版本，避免卡片发丝线被高对比原图吞掉
+    m_backgroundPixmap.load(":/image/background/background_frost.png");
     UpdateBackground();
+
+    // 海报墙（集成自 Demo）：作为主内容填满 contentWidget
+    m_posterWall = new wall::PosterWallPage(ui->contentWidget);
+    auto *contentLayout = new QVBoxLayout(ui->contentWidget);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->setSpacing(0);
+    contentLayout->addWidget(m_posterWall);
+
+    // 顶部栏显隐：海报墙的 QGraphicsView 会消费 contentWidget 的鼠标事件，
+    // 事件驱动的触发失效，改用定时轮询全局鼠标位置
+    m_hoverPollTimer = new QTimer(this);
+    m_hoverPollTimer->setInterval(50);
+    connect(m_hoverPollTimer, &QTimer::timeout, this, &FoxVision::PollTopBarHover);
+    m_hoverPollTimer->start();
 
     SetTopBar();
 }
@@ -275,8 +153,8 @@ void FoxVision::SetUi()
 //主界面背景：等比缩放到铺满主界面，绘制时居中裁剪超出部分，保证图片不变形
 void FoxVision::UpdateBackground()
 {
-    if (!ui || m_backgroundPixmap.isNull()) {
-        return;
+    if (!ui || m_backgroundPixmap.isNull() || m_windowAnimating) {
+        return;  // 窗口动画期间跳过重算，动画结束后统一更新
     }
     const QSize target = ui->contentWidget->size();
     if (target.isEmpty() || target == m_backgroundScaledFor) {
@@ -288,270 +166,742 @@ void FoxVision::UpdateBackground()
     m_backgroundScaledFor = target;
 }
 
-//顶部栏：默认隐藏，鼠标靠近主界面上边界时出现
+// 内容区圆角遮罩只裁内容本身，不裁外面的阴影；最大化/全屏时直接取消。
+void FoxVision::UpdateContentMask()
+{
+    const QSize size = ui->contentWidget->size();
+    if (size.isEmpty())
+        return;
+    if (m_contentMaskFor == size && qFuzzyCompare(m_contentMaskRadius, m_cornerRadius))
+        return;
+
+    if (m_cornerRadius <= 0.01) {
+        ui->contentWidget->clearMask();
+    } else {
+        // QBitmap 的 color0=透明、color1=可见；用 alpha 生成真正的圆角 mask。
+        QBitmap mask(size);
+        mask.fill(Qt::color0);
+        QPainter painter(&mask);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Qt::color1);
+        painter.drawRoundedRect(QRectF(mask.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+                                m_cornerRadius, m_cornerRadius);
+        painter.end();
+        ui->contentWidget->setMask(mask);
+    }
+
+    m_contentMaskFor = size;
+    m_contentMaskRadius = m_cornerRadius;
+}
+
+// 正常态只画柔化阴影，留白其余部分保持透明；最大化/动画时才整窗填充。
+void FoxVision::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const bool expanded = m_isMaximized || m_isFullScreen;
+    if (m_windowAnimating || expanded) {
+        QPainterPath path;
+        const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        path.addRoundedRect(bounds, m_cornerRadius, m_cornerRadius);
+        painter.setClipPath(path);
+
+        // 动画期间只填纯色，不重采样大图。
+        if (m_windowAnimating || m_backgroundPixmap.isNull()) {
+            painter.fillRect(rect(), QColor(0x08, 0x09, 0x0B));
+            return;
+        }
+
+        const QSize target = rect().size();
+        if (m_windowBackgroundScaledFor != target) {
+            m_windowBackgroundScaled = m_backgroundPixmap.scaled(
+                target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+            m_windowBackgroundScaledFor = target;
+        }
+        painter.drawPixmap(rect(), m_windowBackgroundScaled,
+                           centeredSourceRect(m_windowBackgroundScaled.size(), target));
+        return;
+    }
+
+    // 从外向内叠加细描边，形成真正渐淡的软阴影，而不是一圈实心黑边。
+    const QRectF content = QRectF(ui->contentWidget->geometry());
+    painter.setBrush(Qt::NoBrush);
+    for (int i = kShadowSteps; i >= 1; --i) {
+        const qreal fade = 1.0 - qreal(i) / qreal(kShadowSteps + 1);
+        const int alpha = qRound(kShadowMaxAlpha * fade * fade);
+        if (alpha <= 0)
+            continue;
+        painter.setPen(QPen(QColor(0, 0, 0, alpha), 1.0));
+        painter.drawRoundedRect(content.adjusted(-i, -i, i, i),
+                                m_cornerRadius + i, m_cornerRadius + i);
+    }
+}
+
+// 顶部栏毛玻璃只采样真实可见的海报墙，而不是被盖住的静态背景图。
+// 调用方通过 m_backdropRefreshClock 限频；这里每次采样后重新计时。
+void FoxVision::UpdateTitleBarBackdrop()
+{
+    if (!m_titleBar || m_capturingBackdrop || m_draggingWindow) {
+        return;
+    }
+
+    // QWidget::grab() 会同步发送 Resize / LayoutRequest 事件；若不设重入保护，
+    // eventFilter() 里再次调用本函数会无限递归直到栈溢出。
+    m_capturingBackdrop = true;
+    QPixmap strip;
+    if (m_posterWall && m_posterWall->width() > 0 && m_posterWall->height() > 0) {
+        const int h = qMin(TitleBarMetrics::BarHeight, m_posterWall->height());
+        strip = m_posterWall->grab(QRect(0, 0, m_posterWall->width(), h));
+    }
+    m_capturingBackdrop = false;
+
+    m_titleBar->setBackdropSource(strip, ui->contentWidget->size());
+    m_backdropRefreshClock.restart();
+}
+
+//顶部栏：覆盖式 Overlay，默认隐藏，鼠标靠近主界面上边界时平滑浮现
 void FoxVision::SetTopBar()
 {
-    m_topBar = new TopBar(ui->contentWidget);
-    // 初始位于可视区域上方并完全透明
-    m_topBar->setGeometry(0, -kBarHeight, ui->contentWidget->width(), kBarHeight);
+    m_titleBar = new TitleBarWidget(ui->contentWidget);
+    UpdateTitleBarBackdrop();
+    m_titleBar->syncGeometry(ui->contentWidget->size());
 
-    QHBoxLayout *layout = new QHBoxLayout(m_topBar);
-    layout->setContentsMargins(0, 1, kRightMargin, 1); // 按钮高 60，栏高 62
-    layout->setSpacing(kButtonSpacing);
-    layout->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-
-    // 从右到左依次为：关闭、最大化、最小化、进入全屏
-    TopBarButton *fullScreenBtn = new TopBarButton(TopBarButton::FullScreen, m_topBar);
-    TopBarButton *minimizeBtn   = new TopBarButton(TopBarButton::Minimize, m_topBar);
-    TopBarButton *maximizeBtn   = new TopBarButton(TopBarButton::Maximize, m_topBar);
-    TopBarButton *closeBtn      = new TopBarButton(TopBarButton::Close, m_topBar);
-    layout->addWidget(fullScreenBtn);
-    layout->addWidget(minimizeBtn);
-    layout->addWidget(maximizeBtn);
-    layout->addWidget(closeBtn);
-
-    connect(fullScreenBtn, &QAbstractButton::clicked, this, &FoxVision::OnFullScreenClicked);
-    connect(minimizeBtn, &QAbstractButton::clicked, this, &FoxVision::OnMinimizeClicked);
-    connect(maximizeBtn, &QAbstractButton::clicked, this, &FoxVision::OnMaximizeClicked);
-    connect(closeBtn, &QAbstractButton::clicked, this, &FoxVision::OnCloseClicked);
-
-    // 入场/退场动画：同一个进度值同时驱动垂直位移与透明度
-    m_topBarAnim = new QVariantAnimation(this);
-    m_topBarAnim->setDuration(kAnimDuration);
-    m_topBarAnim->setEasingCurve(QEasingCurve::OutCubic); // 平滑减速，无弹跳
-    connect(m_topBarAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
-        if (!m_topBar) {
-            return;
+    // 隐藏延迟定时器：鼠标快速移动时不闪烁
+    m_hideDelayTimer = new QTimer(this);
+    m_hideDelayTimer->setSingleShot(true);
+    m_hideDelayTimer->setInterval(kHideDelayMs);
+    connect(m_hideDelayTimer, &QTimer::timeout, this, [this]() {
+        if (m_titleBar) {
+            m_titleBar->conceal();
         }
-        const qreal t = value.toReal();
-        static_cast<TopBar *>(m_topBar)->setBarOpacity(t);
-        m_topBar->move(0, qRound(-kBarHeight * (1.0 - t)));
     });
-    // 动画结束后落到最终状态
-    connect(m_topBarAnim, &QVariantAnimation::finished, this, [this]() {
-        if (!m_topBar) {
-            return;
-        }
-        if (m_topBarTargetVisible) {
-            m_topBar->move(0, 0);
-            static_cast<TopBar *>(m_topBar)->setBarOpacity(1.0);
+
+    // 顶部栏内鼠标移动 → 统一判断保持显示 / 隐藏
+    connect(m_titleBar, &TitleBarWidget::pointerMoved, this, &FoxVision::HandlePointer);
+
+    // 顶部栏背景区域拖拽窗口（按钮区域不会发出此信号，天然隔离）
+    connect(m_titleBar, &TitleBarWidget::dragRequested, this, [this](const QPoint &globalPos, bool pressed) {
+        if (pressed) {
+            m_draggingWindow = true;
+            CancelHide();
+            if (m_hoverPollTimer)
+                m_hoverPollTimer->stop();
+            m_dragOffset = globalPos - this->pos();
         } else {
-            m_topBar->hide();
-            m_topBar->move(0, -kBarHeight);
-            static_cast<TopBar *>(m_topBar)->setBarOpacity(0.0);
+            m_draggingWindow = false;
+            this->move(globalPos - m_dragOffset);
+            if (m_hoverPollTimer && !m_hoverPollTimer->isActive())
+                m_hoverPollTimer->start();
+            ScheduleHide();
         }
     });
 
-    m_topBar->hide();
+    // 四个窗口控制按钮
+    connect(m_titleBar, &TitleBarWidget::fullScreenRequested, this, &FoxVision::ToggleFullScreen);
+    connect(m_titleBar, &TitleBarWidget::minimizeRequested,   this, &FoxVision::MinimizeWindow);
+    connect(m_titleBar, &TitleBarWidget::maximizeRequested,   this, &FoxVision::ToggleMaximize);
+    connect(m_titleBar, &TitleBarWidget::closeRequested,      this, &FoxVision::CloseWindow);
 }
 
-//顶部栏滑入：从可视区域上方平滑下移并渐显
-void FoxVision::ShowTopBar()
+//统一判断：鼠标在触发区或顶部栏内则保持显示，否则延迟隐藏
+void FoxVision::HandlePointer(const QPoint &globalPos)
 {
-    if (!m_topBar || (m_topBarTargetVisible && m_topBar->y() == 0)) {
+    if (!m_titleBar || m_draggingWindow) {
         return;
     }
-    m_topBarTargetVisible = true;
-    m_topBarAnim->stop();
+    const QPoint posInContent = ui->contentWidget->mapFromGlobal(globalPos);
+    const bool inTrigger = posInContent.x() >= 0
+                        && posInContent.x() <= ui->contentWidget->width()
+                        && posInContent.y() >= 0
+                        && posInContent.y() <= TitleBarMetrics::TriggerHeight;
+    const bool inBar = m_titleBar->isRevealed()
+                    && m_titleBar->geometry().contains(posInContent);
 
-    if (!m_topBar->isVisible()) {
-        m_topBar->move(0, -kBarHeight);
-        static_cast<TopBar *>(m_topBar)->setBarOpacity(0.0);
-        m_topBar->show();
-    }
-    m_topBar->raise();
-
-    // 从当前透明度继续，保证中途反向时也平滑
-    m_topBarAnim->setStartValue(static_cast<TopBar *>(m_topBar)->barOpacity());
-    m_topBarAnim->setEndValue(1.0);
-    m_topBarAnim->start();
-}
-
-//顶部栏滑出：向上平滑移出可视区域并渐隐
-void FoxVision::HideTopBar()
-{
-    if (!m_topBar || !m_topBar->isVisible() || !m_topBarTargetVisible) {
-        return;
-    }
-    m_topBarTargetVisible = false;
-    m_topBarAnim->stop();
-
-    m_topBarAnim->setStartValue(static_cast<TopBar *>(m_topBar)->barOpacity());
-    m_topBarAnim->setEndValue(0.0);
-    m_topBarAnim->start();
-}
-
-//窗口控制按钮：关闭主界面
-void FoxVision::OnCloseClicked()
-{
-    this->close();
-}
-
-//窗口控制按钮：最小化（缩入任务栏图标并渐隐，结束后图标轻微弹跳）
-void FoxVision::OnMinimizeClicked()
-{
-    if (m_minimizeAnimating) {
-        return;
-    }
-
-    // 1. 截取当前窗口外观并先显示代理窗口，确认画面就绪后再隐藏真实窗口，
-    //    避免“先隐藏后显示”导致的一帧桌面/黑屏闪烁
-    const QPixmap snapshot = grab();
-    const QRect startRect = geometry();
-
-    // 不挂到主窗口下，确保主窗口隐藏时代理窗口仍能正常显示
-    MinimizeOverlay *overlay = new MinimizeOverlay(snapshot);
-    overlay->setGeometry(startRect);
-    overlay->show();
-    overlay->raise();
-    overlay->repaint(); // 同步完成首帧绘制，杜绝映射瞬间的空窗口
-    hide();
-
-    // 2. 收缩终点：屏幕底部任务栏中央的应用图标位置
-    QScreen *scr = screen();
-    if (!scr) {
-        scr = QGuiApplication::primaryScreen();
-    }
-    const QRect screenRect = scr ? scr->geometry() : startRect;
-    const QSize endSize(56, 36);
-    const QPoint iconCenter(screenRect.center().x(), screenRect.bottom() - 12);
-    const QRect endRect(iconCenter.x() - endSize.width() / 2,
-                        iconCenter.y() - endSize.height() / 2,
-                        endSize.width(), endSize.height());
-
-    QSequentialAnimationGroup *sequence = new QSequentialAnimationGroup(overlay);
-
-    // 阶段一：整体缩放 + 向任务栏移动 + 逐渐淡出
-    QParallelAnimationGroup *shrinkPhase = new QParallelAnimationGroup;
-    QPropertyAnimation *shrink = new QPropertyAnimation(overlay, "geometry");
-    shrink->setDuration(kShrinkDuration);
-    shrink->setEasingCurve(QEasingCurve::InOutCubic);
-    shrink->setStartValue(startRect);
-    shrink->setEndValue(endRect);
-
-    QVariantAnimation *fadeOut = new QVariantAnimation;
-    fadeOut->setDuration(kShrinkDuration);
-    fadeOut->setEasingCurve(QEasingCurve::InOutCubic);
-    fadeOut->setStartValue(1.0);
-    fadeOut->setEndValue(0.7); // 保留一定可见度，供落点弹跳反馈
-    connect(fadeOut, &QVariantAnimation::valueChanged, overlay, [overlay](const QVariant &value) {
-        overlay->setOverlayOpacity(value.toReal());
-    });
-
-    shrinkPhase->addAnimation(shrink);
-    shrinkPhase->addAnimation(fadeOut);
-
-    // 阶段二：到达图标位置后，轻微上跳一次并淡出，模拟 Dock 图标弹跳
-    QParallelAnimationGroup *bouncePhase = new QParallelAnimationGroup;
-    QPropertyAnimation *bounce = new QPropertyAnimation(overlay, "geometry");
-    bounce->setDuration(kBounceDuration);
-    bounce->setEasingCurve(QEasingCurve::InOutQuad);
-    bounce->setKeyValueAt(0.0, endRect);
-    bounce->setKeyValueAt(0.45, endRect.translated(0, -10));
-    bounce->setKeyValueAt(1.0, endRect);
-
-    QVariantAnimation *fadeEnd = new QVariantAnimation;
-    fadeEnd->setDuration(kBounceDuration);
-    fadeEnd->setEasingCurve(QEasingCurve::InQuad);
-    fadeEnd->setStartValue(0.7);
-    fadeEnd->setEndValue(0.0);
-    connect(fadeEnd, &QVariantAnimation::valueChanged, overlay, [overlay](const QVariant &value) {
-        overlay->setOverlayOpacity(value.toReal());
-    });
-
-    bouncePhase->addAnimation(bounce);
-    bouncePhase->addAnimation(fadeEnd);
-
-    sequence->addAnimation(shrinkPhase);
-    sequence->addAnimation(bouncePhase);
-
-    // 3. 缩放/移动/淡出结束的同一时刻才真正最小化，
-    //    先置零窗口透明度，避免原生最小化切换时露出一帧完整窗口
-    connect(shrinkPhase, &QParallelAnimationGroup::finished, this, [this]() {
-        setWindowOpacity(0.0);
-        showMinimized();
-        setWindowOpacity(1.0);
-    });
-
-    m_minimizeAnimating = true;
-    connect(sequence, &QSequentialAnimationGroup::finished, this, [this, overlay]() {
-        // 弹跳结束后再移除代理窗口，图标出现与消失之间没有空档
-        overlay->deleteLater();
-        m_minimizeAnimating = false;
-    });
-    sequence->start();
-}
-
-//窗口控制按钮：最大化 / 还原
-void FoxVision::OnMaximizeClicked()
-{
-    if (isMaximized()) {
-        showNormal();
-        setFixedSize(kWindowWidth, kWindowHeight);
-        move(kWindowX, kWindowY);
+    if (inTrigger || inBar) {
+        CancelHide();
+        m_titleBar->reveal();
     } else {
-        // 窗口默认固定尺寸，最大化前需解除尺寸限制
-        setMinimumSize(0, 0);
-        setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        ScheduleHide();
+    }
+}
+
+void FoxVision::ScheduleHide()
+{
+    // 轮询间隔 50ms、隐藏延迟 130ms。若每次轮询都 restart，
+    // 定时器永远到不了 timeout，这就是顶部栏一直显示的根因。
+    if (m_hideDelayTimer && !m_hideDelayTimer->isActive()) {
+        m_hideDelayTimer->start();
+    }
+}
+
+//定时轮询全局鼠标位置：海报墙（QGraphicsView）会消费 contentWidget 的鼠标事件，
+//原事件驱动的顶部栏触发不再生效，这里每 50ms 检查一次鼠标是否靠近窗口顶部。
+void FoxVision::PollTopBarHover()
+{
+    if (!m_titleBar || !isVisible()) {
+        return;
+    }
+    if (m_draggingWindow) {
+        // 拖拽时不再抓图/轮询，避免鼠标移动被毛玻璃采样拖慢。
+        return;
+    }
+    if (m_windowAnimating) {
+        // 动画期间顶部栏处于收起状态；冻结画面上再浮现只会造成闪烁。
+        ScheduleHide();
+        return;
+    }
+
+    const QPoint globalPos = QCursor::pos();
+    if (!rect().contains(mapFromGlobal(globalPos))) {
+        ScheduleHide();  // 鼠标离开窗口
+        return;
+    }
+
+    const QPoint posInContent = ui->contentWidget->mapFromGlobal(globalPos);
+    const bool inTrigger = posInContent.x() >= 0
+                        && posInContent.x() <= ui->contentWidget->width()
+                        && posInContent.y() >= 0
+                        && posInContent.y() <= TitleBarMetrics::TriggerHeight;
+    const bool inBar = m_titleBar->isRevealed()
+                    && m_titleBar->geometry().contains(posInContent);
+
+    if (inTrigger || inBar) {
+        CancelHide();
+        // 首次浮现必须取最新画面；显示期间最多每 120ms 刷新一次，
+        // 让模糊内容跟随画布，又不让抓图和模糊挤占每一次绘帧。
+        if (!m_titleBar->isRevealed()
+            || !m_backdropRefreshClock.isValid()
+            || m_backdropRefreshClock.elapsed() >= 120) {
+            UpdateTitleBarBackdrop();
+        }
+        m_titleBar->reveal();
+    } else {
+        ScheduleHide();
+    }
+}
+
+void FoxVision::CancelHide()
+{
+    if (m_hideDelayTimer) {
+        m_hideDelayTimer->stop();
+    }
+}
+
+// ============ 旧方案（备份，验收后删除）============
+////进入 / 退出全屏
+//void FoxVision::ToggleFullScreen()
+//{
+//    if (m_windowAnimating) {
+//        return;  // 动画进行中忽略重复触发
+//    }
+//
+//    if (m_isFullScreen) {
+//        // 退出全屏：取消置顶，平滑回到 normal
+//        m_isFullScreen = false;
+//        ApplyTopMost(false);
+//        AnimateWindowTo(m_normalGeometry);
+//    } else {
+//        // 进入全屏
+//        if (!m_isMaximized && !m_isFullScreen) {
+//            m_normalGeometry = geometry();
+//        }
+//        m_isFullScreen = true;
+//        m_isMaximized = false;
+//        // 全屏后收起顶部栏，鼠标移到顶部再唤起
+//        if (m_titleBar) {
+//            m_titleBar->conceal();
+//        }
+//        AnimateWindowTo(screen()->geometry());
+//    }
+//}
+// ============ 当前方案（备份，验收后删除）============
+////进入 / 退出全屏
+//void FoxVision::ToggleFullScreen()
+//{
+//    if (m_windowAnimating) {
+//        return;  // 动画进行中忽略重复触发
+//    }
+//
+//    if (m_isFullScreen) {
+//        // 退出全屏：取消置顶，平滑回到 normal
+//        m_isFullScreen = false;
+//        ApplyTopMost(false);
+//        AnimateWindowTo(m_normalGeometry);
+//    } else {
+//        // 进入全屏
+//        if (!m_isMaximized && !m_isFullScreen) {
+//            m_normalGeometry = geometry();
+//        }
+//        m_isFullScreen = true;
+//        m_isMaximized = false;
+//        // 全屏后收起顶部栏，鼠标移到顶部再唤起
+//        if (m_titleBar) {
+//            m_titleBar->conceal();
+//        }
+//        AnimateWindowTo(screen()->geometry());
+//    }
+//}
+// ============ 冻结快照方案（备份，验收后删除）============
+////进入 / 退出全屏
+//void FoxVision::ToggleFullScreen()
+//{
+//    if (m_windowAnimating) {
+//        return;
+//    }
+//
+//    if (m_isFullScreen) {
+//        m_isFullScreen = false;
+//        AnimateWindowTo(m_initialGeometry);
+//    } else {
+//        m_isFullScreen = true;
+//        m_isMaximized = false;
+//        AnimateWindowTo(screen()->geometry());
+//    }
+//}
+// ============ 新方案 3：原生窗口状态（参考 QueMusic + QWindowKit）============
+// 不再手写窗口几何动画：交给窗口管理器，避免放大过程中出现能看到桌面的空缺。
+void FoxVision::ToggleFullScreen()
+{
+    if (m_windowAnimating)
+        return;
+
+    if (m_isFullScreen) {
+        m_isFullScreen = false;
+        ApplyTopMost(false);
+
+        // 参考 QueMusic 的 prevVisibility：回到进入全屏前的状态。
+        if (m_prevWasMaximized) {
+            m_isMaximized = true;
+            ApplyExpandedLayout(true);
+            showMaximized();
+        } else {
+            m_isMaximized = false;
+            ApplyExpandedLayout(false);
+            showNormal();
+            if (m_normalGeometry.isValid())
+                setGeometry(m_normalGeometry);
+        }
+    } else {
+        // 记录进入全屏前的窗口状态和几何，退出时精确还原。
+        m_prevWasMaximized = m_isMaximized;
+        m_normalGeometry = geometry();
+        m_isFullScreen = true;
+        m_isMaximized = false;
+        ApplyExpandedLayout(true);
+        showFullScreen();
+        ApplyTopMost(true);
+    }
+
+    QTimer::singleShot(0, this, &FoxVision::UpdateWindowState);
+}
+
+//最小化：先淡出，再真正最小化
+void FoxVision::MinimizeWindow()
+{
+    if (m_titleBar) {
+        m_titleBar->conceal();
+    }
+
+    auto *anim = new QPropertyAnimation(this, "windowOpacity", this);
+    anim->setDuration(kMinimizeFadeMs);
+    anim->setEasingCurve(QEasingCurve::InOutCubic);
+    anim->setStartValue(windowOpacity());
+    anim->setEndValue(0.0);
+    connect(anim, &QPropertyAnimation::finished, this, [this, anim]() {
+        anim->deleteLater();
+        showMinimized();
+        setWindowOpacity(1.0);  // 还原时恢复可见
+    });
+    anim->start();
+}
+
+// ============ 旧方案（备份，验收后删除）============
+////最大化 / 还原
+//void FoxVision::ToggleMaximize()
+//{
+//    if (m_windowAnimating) {
+//        return;  // 动画进行中忽略重复触发
+//    }
+//
+//    if (m_isMaximized) {
+//        // 还原
+//        m_isMaximized = false;
+//        AnimateWindowTo(m_normalGeometry);
+//    } else {
+//        // 进入最大化（若之前全屏，则退出全屏）
+//        if (!m_isMaximized && !m_isFullScreen) {
+//            m_normalGeometry = geometry();
+//        }
+//        m_isMaximized = true;
+//        m_isFullScreen = false;
+//        ApplyTopMost(false);  // 从全屏切换过来时取消置顶
+//        // 贴合工作区（保留任务栏），而非铺满整个屏幕
+//        AnimateWindowTo(screen()->availableGeometry());
+//    }
+//}
+// ============ 当前方案（备份，验收后删除）============
+////最大化 / 还原
+//void FoxVision::ToggleMaximize()
+//{
+//    if (m_windowAnimating) {
+//        return;  // 动画进行中忽略重复触发
+//    }
+//
+//    if (m_isMaximized) {
+//        // 还原
+//        m_isMaximized = false;
+//        AnimateWindowTo(m_normalGeometry);
+//    } else {
+//        // 进入最大化（若之前全屏，则退出全屏）
+//        if (!m_isMaximized && !m_isFullScreen) {
+//            m_normalGeometry = geometry();
+//        }
+//        m_isMaximized = true;
+//        m_isFullScreen = false;
+//        ApplyTopMost(false);  // 从全屏切换过来时取消置顶
+//        // 贴合工作区（保留任务栏），而非铺满整个屏幕
+//        AnimateWindowTo(screen()->availableGeometry());
+//    }
+//}
+// ============ 冻结快照方案（备份，验收后删除）============
+////最大化 / 还原
+//void FoxVision::ToggleMaximize()
+//{
+//    if (m_windowAnimating) {
+//        return;
+//    }
+//
+//    if (m_isMaximized) {
+//        m_isMaximized = false;
+//        AnimateWindowTo(m_initialGeometry);
+//    } else {
+//        m_isMaximized = true;
+//        m_isFullScreen = false;
+//        // 贴合工作区（保留任务栏），而非铺满整个屏幕
+//        AnimateWindowTo(screen()->availableGeometry());
+//    }
+//}
+// ============ 新方案 3：原生窗口状态（参考 QueMusic + QWindowKit）============
+// showMaximized()/showNormal() 使用系统动画，最大化还原由窗口管理器记住原始几何。
+void FoxVision::ToggleMaximize()
+{
+    if (m_windowAnimating)
+        return;
+
+    if (m_isMaximized) {
+        m_isMaximized = false;
+        m_isFullScreen = false;
+        ApplyTopMost(false);
+        ApplyExpandedLayout(false);
+        showNormal();
+    } else {
+        if (!m_isMaximized && !m_isFullScreen)
+            m_normalGeometry = geometry();
+        m_isMaximized = true;
+        m_isFullScreen = false;
+        ApplyExpandedLayout(true);
         showMaximized();
     }
+
+    QTimer::singleShot(0, this, &FoxVision::UpdateWindowState);
 }
 
-//窗口控制按钮：进入全屏 / 退出全屏
-void FoxVision::OnFullScreenClicked()
+//关闭
+void FoxVision::CloseWindow()
 {
-    if (isFullScreen()) {
-        showNormal();
-        setFixedSize(kWindowWidth, kWindowHeight);
-        move(kWindowX, kWindowY);
-    } else {
-        setMinimumSize(0, 0);
-        setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
-        showFullScreen();
-    }
+    close();
 }
 
-//把 contentWidget 收到的鼠标事件交给主窗口的拖拽逻辑
+// ============ 旧方案（备份，验收后删除）============
+////平滑动画窗口到目标几何（同时过渡边距与圆角），动画结束后统一同步状态
+//void FoxVision::AnimateWindowTo(const QRect &target)
+//{
+//    if (m_windowAnim) {
+//        m_windowAnim->stop();
+//        m_windowAnim->deleteLater();
+//        m_windowAnim = nullptr;
+//    }
+//
+//    const QRect startGeometry = geometry();
+//    const int   startMargin   = ui->rootLayout->contentsMargins().left();
+//    const bool  expanded      = m_isMaximized || m_isFullScreen;
+//    const int   endMargin     = expanded ? 0 : kShadowMargin;
+//    const qreal startRadius   = m_cornerRadius;
+//    const qreal endRadius     = expanded ? 0.0 : qreal(kCornerRadius);
+//
+//    const QSize startContent(startGeometry.width()  - 2 * startMargin,
+//                             startGeometry.height() - 2 * startMargin);
+//    const QSize endContent(target.width()  - 2 * endMargin,
+//                           target.height() - 2 * endMargin);
+//    const QSize preScale(qMax(startContent.width(),  endContent.width()),
+//                         qMax(startContent.height(), endContent.height()));
+//    if (!m_backgroundPixmap.isNull() && preScale.isValid() && !preScale.isEmpty()) {
+//        m_backgroundScaled = m_backgroundPixmap.scaled(preScale,
+//                                                       Qt::KeepAspectRatioByExpanding,
+//                                                       Qt::SmoothTransformation);
+//        m_backgroundScaledFor = preScale;
+//    }
+//
+//    m_windowAnimating = true;
+//
+//    auto *anim = new QVariantAnimation(this);
+//    anim->setDuration(kWindowAnimMs);
+//    anim->setEasingCurve(QEasingCurve::InOutCubic);
+//    anim->setStartValue(0.0);
+//    anim->setEndValue(1.0);
+//    connect(anim, &QVariantAnimation::valueChanged, this,
+//            [this, startGeometry, target, startMargin, endMargin, startRadius, endRadius](const QVariant &value) {
+//        const qreal t = value.toReal();
+//        setGeometry(QRect(
+//            qRound(startGeometry.x() + (target.x() - startGeometry.x()) * t),
+//            qRound(startGeometry.y() + (target.y() - startGeometry.y()) * t),
+//            qRound(startGeometry.width()  + (target.width()  - startGeometry.width())  * t),
+//            qRound(startGeometry.height() + (target.height() - startGeometry.height()) * t)));
+//        const int margin = qRound(startMargin + (endMargin - startMargin) * t);
+//        ui->rootLayout->setContentsMargins(margin, margin, margin, margin);
+//        m_cornerRadius = startRadius + (endRadius - startRadius) * t;
+//        ui->contentWidget->update();
+//    });
+//    connect(anim, &QVariantAnimation::finished, this, [this, anim]() {
+//        m_windowAnimating = false;
+//        if (m_windowAnim == anim) {
+//            m_windowAnim = nullptr;
+//        }
+//        anim->deleteLater();
+//        UpdateWindowState();
+//    });
+//    m_windowAnim = anim;
+//    anim->start();
+//}
+// ============ 当前方案（备份，验收后删除）============
+////平滑动画窗口到目标几何（同时过渡边距与圆角），动画结束后统一同步状态
+////优化点：
+////  1) 动画期间临时关闭投影：25px 模糊阴影在每帧重算是最耗性能的一环，关掉后几何动画明显更流畅
+////  2) 边距仅在数值真正变化时才写入，避免每一帧都触发一次无谓的 relayout
+//void FoxVision::AnimateWindowTo(const QRect &target)
+//{
+//    if (m_windowAnim) {
+//        m_windowAnim->stop();
+//        m_windowAnim->deleteLater();
+//        m_windowAnim = nullptr;
+//    }
+//
+//    const QRect startGeometry = geometry();
+//    const int   startMargin   = ui->rootLayout->contentsMargins().left();
+//    const bool  expanded      = m_isMaximized || m_isFullScreen;
+//    const int   endMargin     = expanded ? 0 : kShadowMargin;
+//    const qreal startRadius   = m_cornerRadius;
+//    const qreal endRadius     = expanded ? 0.0 : qreal(kCornerRadius);
+//
+//    // 预缩放背景图到动画期间可能达到的最大 contentWidget 尺寸，
+//    // 避免放缩过程中旧图覆盖不住而露出白底（白色边）
+//    const QSize startContent(startGeometry.width()  - 2 * startMargin,
+//                             startGeometry.height() - 2 * startMargin);
+//    const QSize endContent(target.width()  - 2 * endMargin,
+//                           target.height() - 2 * endMargin);
+//    const QSize preScale(qMax(startContent.width(),  endContent.width()),
+//                         qMax(startContent.height(), endContent.height()));
+//    if (!m_backgroundPixmap.isNull() && preScale.isValid() && !preScale.isEmpty()) {
+//        m_backgroundScaled = m_backgroundPixmap.scaled(preScale,
+//                                                       Qt::KeepAspectRatioByExpanding,
+//                                                       Qt::SmoothTransformation);
+//        m_backgroundScaledFor = preScale;
+//    }
+//
+//    // 优化1：动画期间关闭投影，结束后 UpdateWindowState 会按状态恢复
+//    if (m_shadowEffect) {
+//        m_shadowEffect->setEnabled(false);
+//    }
+//
+//    m_windowAnimating = true;
+//
+//    auto *anim = new QVariantAnimation(this);
+//    anim->setDuration(kWindowAnimMs);
+//    anim->setEasingCurve(QEasingCurve::InOutCubic);  // 两端缓动，柔和
+//    anim->setStartValue(0.0);
+//    anim->setEndValue(1.0);
+//    connect(anim, &QVariantAnimation::valueChanged, this,
+//            [this, startGeometry, target, startMargin, endMargin, startRadius, endRadius](const QVariant &value) {
+//        const qreal t = value.toReal();
+//        // 窗口几何线性插值
+//        setGeometry(QRect(
+//            qRound(startGeometry.x() + (target.x() - startGeometry.x()) * t),
+//            qRound(startGeometry.y() + (target.y() - startGeometry.y()) * t),
+//            qRound(startGeometry.width()  + (target.width()  - startGeometry.width())  * t),
+//            qRound(startGeometry.height() + (target.height() - startGeometry.height()) * t)));
+//        // 边距与圆角同步过渡，消除瞬间跳变
+//        const int margin = qRound(startMargin + (endMargin - startMargin) * t);
+//        // 优化2：只在边距真正变化时写入，避免每帧触发无谓的 relayout
+//        if (margin != ui->rootLayout->contentsMargins().left()) {
+//            ui->rootLayout->setContentsMargins(margin, margin, margin, margin);
+//        }
+//        m_cornerRadius = startRadius + (endRadius - startRadius) * t;
+//        ui->contentWidget->update();
+//    });
+//    connect(anim, &QVariantAnimation::finished, this, [this, anim]() {
+//        m_windowAnimating = false;
+//        if (m_windowAnim == anim) {
+//            m_windowAnim = nullptr;
+//        }
+//        anim->deleteLater();
+//        UpdateWindowState();
+//    });
+//    m_windowAnim = anim;
+//    anim->start();
+//}
+// ============ 新方案 2：冻结快照 + 固定内容尺寸 ============
+//思路：窗口几何逐帧变化，但内容区在动画期间保持原尺寸并由一张快照覆盖；
+//      不再逐帧改 rootLayout 边距、圆角或重采样背景，彻底避开海报墙的 relayout。
+void FoxVision::AnimateWindowTo(const QRect &target)
+{
+    if (m_windowAnim) {
+        m_windowAnim->stop();
+        m_windowAnim->deleteLater();
+        m_windowAnim = nullptr;
+    }
+
+    // 全屏需要在动画开始时就置顶，否则任务栏会在过渡途中压在窗口上。
+    ApplyTopMost(m_isFullScreen);
+
+    const QRect startGeometry = geometry();
+    const QSize keepContentSize = ui->contentWidget->size();
+
+    CancelHide();
+    if (m_titleBar) {
+        m_titleBar->conceal();
+    }
+
+    // grab() 会同步触发 resize/layout 事件；沿用毛玻璃采样的重入保护。
+    m_capturingBackdrop = true;
+    const QPixmap snapshot = ui->contentWidget->grab();
+    m_capturingBackdrop = false;
+
+    auto *overlay = new FrozenContentOverlay(this);
+    overlay->setGeometry(ui->contentWidget->geometry());
+    overlay->setSnapshot(snapshot);
+    overlay->raise();
+    m_transitionOverlay = overlay;
+
+    // 冻结内容区尺寸：窗口变大时只移动顶层几何，海报墙不参与逐帧布局。
+    ui->contentWidget->setFixedSize(keepContentSize);
+    ui->contentWidget->setUpdatesEnabled(false);
+
+    m_windowAnimating = true;
+
+    auto *anim = new QVariantAnimation(this);
+    anim->setDuration(kWindowAnimMs);
+    anim->setEasingCurve(QEasingCurve::OutQuart); // 快速启动、快速落位，减少拖泥带水
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    connect(anim, &QVariantAnimation::valueChanged, this,
+            [this, startGeometry, target](const QVariant &value) {
+        const qreal t = value.toReal();
+        // 只动顶层窗口矩形；不写布局边距、不改圆角、不做背景重采样。
+        setGeometry(QRect(
+            qRound(startGeometry.x() + (target.x() - startGeometry.x()) * t),
+            qRound(startGeometry.y() + (target.y() - startGeometry.y()) * t),
+            qRound(startGeometry.width()  + (target.width()  - startGeometry.width())  * t),
+            qRound(startGeometry.height() + (target.height() - startGeometry.height()) * t)));
+    });
+    connect(anim, &QVariantAnimation::finished, this, [this, anim, target]() {
+        if (m_windowAnim == anim) {
+            m_windowAnim = nullptr;
+        }
+        anim->deleteLater();
+
+        // 一次性落到精确目标，再解冻内容区并让布局做唯一一次 resize。
+        setGeometry(target);
+        ui->contentWidget->setUpdatesEnabled(true);
+        ui->contentWidget->setMinimumSize(QSize(0, 0));
+        ui->contentWidget->setMaximumSize(QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
+        if (m_transitionOverlay) {
+            m_transitionOverlay->deleteLater();
+            m_transitionOverlay = nullptr;
+        }
+        m_windowAnimating = false;
+        UpdateWindowState();
+    });
+    m_windowAnim = anim;
+    anim->start();
+}
+
+//全屏时置顶覆盖任务栏（Windows）
+void FoxVision::ApplyTopMost(bool on)
+{
+#ifdef Q_OS_WIN
+    HWND hwnd = reinterpret_cast<HWND>(winId());
+    SetWindowPos(hwnd, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+#else
+    Q_UNUSED(on);
+#endif
+}
+
+//窗口状态变化：同步按钮图标、阴影留白与阴影效果
+void FoxVision::ApplyExpandedLayout(bool expanded)
+{
+    const int margin = expanded ? 0 : kShadowMargin;
+    if (ui->rootLayout->contentsMargins().left() != margin)
+        ui->rootLayout->setContentsMargins(margin, margin, margin, margin);
+    m_cornerRadius = expanded ? 0.0 : qreal(kCornerRadius);
+    UpdateContentMask();
+}
+
+void FoxVision::UpdateWindowState()
+{
+    const bool expanded = m_isMaximized || m_isFullScreen;
+
+    if (m_titleBar) {
+        m_titleBar->setFullScreen(m_isFullScreen);
+        m_titleBar->setMaximized(m_isMaximized);
+    }
+
+    ApplyExpandedLayout(expanded);
+    ui->rootLayout->activate();  // 立即应用布局，保证后续读取到最终尺寸
+
+    // 窗口状态切换后补齐背景与顶部栏同步
+    UpdateBackground();
+    if (m_titleBar) {
+        m_titleBar->syncGeometry(ui->contentWidget->size());
+        // 最大化/全屏后顶部栏是收起的，没必要在动画结束这一帧抓图+模糊。
+        if (m_titleBar->isRevealed())
+            UpdateTitleBarBackdrop();
+    }
+
+    ApplyTopMost(m_isFullScreen);
+    ui->contentWidget->update();
+}
+
+//把 contentWidget 收到的事件交给主窗口处理（集成海报墙后，仅剩尺寸同步）
 bool FoxVision::eventFilter(QObject *obj, QEvent *event)
 {
-    if (obj == ui->contentWidget) {
-        if (event->type() == QEvent::Paint) {
-            // 主界面背景自绘：8px 圆角裁剪 + 白底 + 等比铺满的背景图
-            UpdateBackground();
-            QPainter painter(ui->contentWidget);
-            painter.setRenderHint(QPainter::Antialiasing);
-            painter.setRenderHint(QPainter::SmoothPixmapTransform);
-
-            const QRect area = ui->contentWidget->rect();
-            QPainterPath clipPath;
-            clipPath.addRoundedRect(QRectF(area), kCornerRadius, kCornerRadius);
-            painter.setClipPath(clipPath);
-            painter.fillRect(area, Qt::white); // 图片缺失时仍保持白色界面
-            if (!m_backgroundScaled.isNull()) {
-                // 居中裁剪，保证图片铺满主界面且不挤压变形
-                const int x = (m_backgroundScaled.width() - area.width()) / 2;
-                const int y = (m_backgroundScaled.height() - area.height()) / 2;
-                painter.drawPixmap(0, 0, m_backgroundScaled, x, y, area.width(), area.height());
-            }
-        } else if (event->type() == QEvent::MouseButtonPress) {
-            mousePressEvent(static_cast<QMouseEvent *>(event));
-        } else if (event->type() == QEvent::MouseMove) {
-            QMouseEvent *mouseEvent = static_cast<QMouseEvent *>(event);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-            const QPoint pos = mouseEvent->position().toPoint();
-#else
-            const QPoint pos = mouseEvent->pos();
-#endif
-            // 鼠标贴近主界面上边界时呼出顶部栏，离开顶部区域后收起
-            if (pos.y() <= kShowZone) {
-                if (!m_topBarTargetVisible) {
-                    ShowTopBar();
-                }
-            } else if (m_topBarTargetVisible && pos.y() > kBarHeight) {
-                HideTopBar();
-            }
-            mouseMoveEvent(mouseEvent);
+    // 全屏时 Esc 统一由主窗口处理，避免被海报墙的 keyPressEvent 抢先消费。
+    if (m_isFullScreen && event->type() == QEvent::KeyPress) {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        if (keyEvent->key() == Qt::Key_Escape) {
+            ToggleFullScreen();
+            return true;
         }
+    }
+
+    if (obj == ui->contentWidget) {
+        if (event->type() == QEvent::Resize) {
+            // contentWidget 尺寸变化（如全屏/最大化切换边距）时同步圆角遮罩和顶部栏
+            if (!m_windowAnimating) {
+                UpdateContentMask();
+                UpdateBackground();
+                if (m_titleBar) {
+                    UpdateTitleBarBackdrop();
+                    m_titleBar->syncGeometry(ui->contentWidget->size());
+                }
+            }
+        }
+        // 注：集成海报墙后，不透明的 PosterWallPage 填满 contentWidget：
+        //  - 鼠标事件由海报墙的 QGraphicsView 消费，窗口拖拽改由顶部栏负责，
+        //    顶部栏显隐改由 PollTopBarHover() 定时轮询；
+        //  - 窗口自身背景由 FoxVision::paintEvent() 绘制，海报墙背景由
+        //    PosterWallScene::drawBackground() 绘制柔焦底图。
     }
     return QWidget::eventFilter(obj, event);
 }
@@ -559,12 +909,12 @@ bool FoxVision::eventFilter(QObject *obj, QEvent *event)
 //鼠标按下：记录鼠标全局位置与窗口左上角的偏移
 void FoxVision::mousePressEvent(QMouseEvent *event)
 {
-    if (event->button() == Qt::LeftButton) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    if (event->button() == Qt::LeftButton && !m_windowAnimating) {
+        m_draggingWindow = true;
+        CancelHide();
+        if (m_hoverPollTimer)
+            m_hoverPollTimer->stop();
         m_dragOffset = event->globalPosition().toPoint() - this->pos();
-#else
-        m_dragOffset = event->globalPos() - this->pos();
-#endif
     }
     QWidget::mousePressEvent(event);
 }
@@ -572,37 +922,58 @@ void FoxVision::mousePressEvent(QMouseEvent *event)
 //鼠标移动：左键按住时，用当前鼠标位置减去偏移得到新的窗口左上角
 void FoxVision::mouseMoveEvent(QMouseEvent *event)
 {
-    if (event->buttons() & Qt::LeftButton) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    if ((event->buttons() & Qt::LeftButton) && !m_windowAnimating) {
         this->move(event->globalPosition().toPoint() - m_dragOffset);
-#else
-        this->move(event->globalPos() - m_dragOffset);
-#endif
     }
     QWidget::mouseMoveEvent(event);
 }
 
-//鼠标真正离开窗口时收起顶部栏（移入子控件时不算离开）
+void FoxVision::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (m_draggingWindow) {
+        m_draggingWindow = false;
+        if (m_hoverPollTimer && !m_hoverPollTimer->isActive())
+            m_hoverPollTimer->start();
+        ScheduleHide();
+    }
+    QWidget::mouseReleaseEvent(event);
+}
+
+//鼠标真正离开窗口时延迟收起顶部栏
 void FoxVision::leaveEvent(QEvent *event)
 {
-    if (m_topBar && !rect().contains(mapFromGlobal(QCursor::pos()))) {
-        HideTopBar();
-    }
+    ScheduleHide();
     QWidget::leaveEvent(event);
 }
 
-//窗口尺寸变化时同步顶部栏宽度
+//窗口尺寸变化时同步顶部栏宽度与毛玻璃采样
 void FoxVision::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    if (m_topBar) {
-        // 只改宽度，保留当前纵向位置（隐藏时为 -kBarHeight）
-        m_topBar->resize(ui->contentWidget->width(), kBarHeight);
+    if (m_windowAnimating) {
+        return;  // 动画期间跳过，动画结束后 UpdateWindowState 统一同步
     }
+    UpdateContentMask();
     UpdateBackground();
+    if (m_titleBar) {
+        UpdateTitleBarBackdrop();
+        m_titleBar->syncGeometry(ui->contentWidget->size());
+    }
+}
+
+//窗口失去激活状态时收起顶部栏
+void FoxVision::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::WindowDeactivate && m_titleBar) {
+        CancelHide();
+        m_titleBar->conceal();
+    }
 }
 
 FoxVision::~FoxVision()
 {
+    if (QCoreApplication::instance())
+        QCoreApplication::instance()->removeEventFilter(this);
     delete ui;
 }

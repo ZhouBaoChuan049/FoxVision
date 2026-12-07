@@ -1,0 +1,78 @@
+#pragma once
+
+#include "core/PosterRecord.h"
+
+#include <QEasingCurve>
+#include <QGraphicsObject>
+#include <QPixmap>
+
+class QPropertyAnimation;
+
+namespace wall {
+
+class PosterDataModel;
+
+// Folia/Bravais 风格的轻量磁贴：没有封面时只画透明底和 7% 发丝线。
+// 视频解码模块以后可通过 setCover() 注入某一帧；这里不生成彩色封面，
+// 也不包含播放按钮、播放状态、详情面板或定时器。
+class PosterCardItem : public QGraphicsObject
+{
+    Q_OBJECT
+    Q_PROPERTY(qreal hoverProgress READ hoverProgress WRITE setHoverProgress)
+    Q_PROPERTY(qreal selectionProgress READ selectionProgress WRITE setSelectionProgress)
+    Q_PROPERTY(qreal expandProgress READ expandProgress WRITE setExpandProgress)
+    Q_PROPERTY(qreal dimProgress READ dimProgress WRITE setDimProgress)
+
+public:
+    PosterCardItem(const PosterRecord &record, PosterDataModel *model,
+                   QGraphicsItem *parent = nullptr);
+
+    int recordId() const { return m_record.id; }
+    QRectF cardRect() const { return QRectF(QPointF(0, 0), m_record.size()); }
+
+    // 后续视频封面入口：传入已解码的帧即可，磁贴不负责解码和 IO。
+    void setCover(const QPixmap &cover);
+    void clearCover();
+
+    void setHovered(bool hovered, bool animated = true);
+    void setExpanded(bool expanded, bool animated = true);
+    void setSelected(bool selected, bool animated = true);
+    void setDimmed(bool dimmed, bool animated = true);
+    void syncFromModel();
+
+    QRectF boundingRect() const override;
+    QPainterPath shape() const override;
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem *option,
+               QWidget *widget) override;
+
+    qreal hoverProgress() const { return m_hover; }
+    void setHoverProgress(qreal value);
+    qreal selectionProgress() const { return m_selection; }
+    void setSelectionProgress(qreal value);
+    qreal expandProgress() const { return m_expand; }
+    void setExpandProgress(qreal value);
+    qreal dimProgress() const { return m_dim; }
+    void setDimProgress(qreal value);
+
+private:
+    void animate(QPropertyAnimation *&animation, const char *property, qreal to,
+                 int duration, QEasingCurve::Type curve);
+
+    PosterRecord m_record;
+    PosterDataModel *m_model = nullptr;
+    QPixmap m_cover;
+
+    bool m_hovered = false;
+    bool m_expanded = false;
+    qreal m_hover = 0.0;
+    qreal m_selection = 0.0;
+    qreal m_expand = 0.0;
+    qreal m_dim = 0.0;
+
+    QPropertyAnimation *m_hoverAnim = nullptr;
+    QPropertyAnimation *m_selectionAnim = nullptr;
+    QPropertyAnimation *m_expandAnim = nullptr;
+    QPropertyAnimation *m_dimAnim = nullptr;
+};
+
+} // namespace wall
