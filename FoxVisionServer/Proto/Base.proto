@@ -1,0 +1,120 @@
+syntax = "proto3" ;
+package APIMessage ;
+option cc_generic_services = true;
+
+//身份类型
+enum IdentityType {
+    IDENTITY_UNKONW = 0;
+    IDENTITY_CLIENT = 1;
+    IDENTITY_BROWSER = 2;
+}
+//角色类型
+enum RoleType{
+    ROLE_UNKNOW = 0;
+    ROLE_SUPERADMINE = 1;   // 超级管理员
+    ROLE_REGULARADMINE = 2; // 普通管理员
+    ROLE_REGULARUSER = 3;   // 普通用户
+    ROLE_VISITOR = 4;
+}
+//用户状态
+enum UserStatus{
+    USERSTATE_UNKNOW = 0;
+    USERSTATE_ENABLE = 1;
+    USERSTATE_UNABLE = 2;
+}
+//是否关注
+enum FollowStatus{
+    FOLLOW_UNKNOW = 0;
+    FOLLOW_FOLLOWING = 1;
+    FOLLOW_UNFOLLOW = 2;
+}
+//用户类型(是否访客)
+enum UserType{
+    USER_TYPE_UNKNOW = 0;
+    USER_TYPE_VISITOR = 1;
+    USER_TYPE_NORMAL = 2;
+}
+//视频状态
+enum VideoStatus {
+    VIDEO_STATUS_UNKNOWN = 0;
+    VIDEO_STATUS_CHECKING = 1;        //等待审核
+    VIDEO_STATUS_APPROVED = 2;        //审核通过
+    VIDEO_STATUS_REJECT = 3;          //审核驳回
+    VIDEO_STATUS_DELISTING = 4;       //已经下架
+    VIDEO_STATUS_TRANSCODING = 5;     //在转码中
+    VIDEO_STATUS_TRANSCODE_FAILED = 6;//转码失败
+}
+//用户详细信息
+message UserInfo {
+    optional string UserId = 1;
+    optional string Email = 2;
+    optional string Nickname = 3;
+    repeated int32  RoleType = 4;
+    repeated int32  IdentifyType = 5;
+    optional int32  LikeCount = 6;
+    optional int32  PlayCount = 7;
+    optional int32  FollowedCount = 8;
+    optional int32  FollowerCount = 9;
+    optional int32  UserStatus = 10;
+    optional bool   IsFollowing = 11;
+    optional string UserMemo = 12; 
+    optional string UserCTime = 13;
+    optional string AvatarFileId = 14;
+};
+//管理员信息
+message AdminInfo {
+    optional string UserId = 1;
+    optional string Nickname = 2;
+    optional int32  RoleType = 3;
+    optional int32  UserStatus = 4;
+    optional string UserMemo = 5;
+    optional string Email = 6;
+};
+//文件信息结构
+message FileInfo {
+    optional string FileId = 1;
+    int32 FileSize = 2;
+    optional string Uploader = 3;
+    optional string FileMime = 4;
+    optional bytes  FileData = 5;
+};
+//视频信息
+message NewVideoInfo {
+    optional string VideoFileId = 1;
+    optional string PhotoFileId = 2;
+    optional string VideoTitle = 3;
+    optional string VideoDesc = 4;
+    optional int32  Duration = 5; //视频的播放时长
+    optional int32  VideoType = 7;
+    repeated int32  VideoTag = 8;
+};
+message VideoInfo {
+    optional string VideoId = 1;
+    optional string UserId = 2;
+    optional string UserAvatarId = 3;
+    optional string Nickname = 4;
+    optional int32  VideoType = 5;
+    repeated int32  VideoTag = 6;
+    optional string VideoFileId = 7;
+    optional string PhotoFileId = 8;
+    optional int32  LikeCount = 9;
+    optional int32  PlayCount = 10;
+    optional int32  VideoSize = 11;
+    optional string VideoDesc = 12;
+    optional string VideoTitle = 13;
+    optional int32  VideoDuration = 14;
+    optional string VideoUpTime = 15;
+    optional string CheckerId = 16;
+    optional string CheckerName = 17;
+    optional string CheckerAvatar = 18;
+    optional int32  VideoStatus = 19;
+};
+
+// 弹幕信息
+message BarrageInfo {
+    optional string BarrageId = 1;
+    optional string UserId = 2;
+    optional string VideoId = 3;
+    optional string BarrageContent = 4;
+    optional int64  BarrageTime = 5;
+};

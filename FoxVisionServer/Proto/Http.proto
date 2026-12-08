@@ -1,0 +1,52 @@
+syntax = "proto3" ;
+package APIMessage ;
+option cc_generic_services = true;
+import "Base.proto";
+import "User.proto";
+import "Video.proto";
+import "File.proto";
+
+//HTTP请求 
+//请求路径: /HttpService/XXXService
+service HttpService {
+    rpc TempLogin(TempLoginRequest)           returns (TempLoginResponse);
+    rpc SessionLogin(SessionLoginRequest)     returns (SessionLoginResponse);
+    rpc GetEmailCode(GetEmailCodeRequest)     returns (GetEmailCodeResponse);
+    rpc EmailCodeLogin(EmailCodeLoginRequest) returns (EmailCodeLoginResponse);
+    rpc PassWordLogin(PassWordLoginRequest)   returns (PassWordLoginResponse);
+    rpc Logout(LogoutRequest)                 returns (LogoutResponse);
+    rpc SetAvatar(SetAvatarRequest)           returns (SetAvatarResponse);
+    rpc SetNickName(SetNickNameRequest)       returns (SetNickNameResponse);
+    rpc SetPassWord(SetPassWordRequest)       returns (SetPassWordResponse);
+    rpc SetUserStatus(SetUserStatusRequest)   returns (SetUserStatusResponse);
+    rpc GetUserInfo(GetUserInfoRequest)       returns (GetUserInfoResponse);
+    rpc NewFollow(NewFollowRequest)           returns (NewFollowResponse);
+    rpc DeleteFollow(DeleteFollowRequest)     returns (DeleteFollowResponse);
+    rpc NewAdmin(NewAdminRequest)             returns (NewAdminResponse);
+    rpc DeleteAdmin(DeleteAdminRequest)       returns (DeleteAdminResponse);
+    rpc SetAdmin(SetAdminRequest)             returns (SetAdminResponse);
+    rpc GetAdmin(GetAdminRequest)             returns (GetAdminResponse);
+    rpc GetAdminList(GetAdminListRequest)     returns (GetAdminListResponse);
+
+    rpc UploadPhoto (HttpUploadImageReq)      returns (HttpUploadImageRsp);
+    rpc DownloadPhoto (HttpDownloadImageReq)  returns (HttpDownloadImageRsp);
+    rpc UploadVideo (HttpUploadVideoReq)      returns (HttpUploadVideoRsp);
+    rpc DownloadVideo (HttpDownloadVideoReq)  returns (HttpDownloadVideoRsp);
+    
+    rpc NewVideo (NewVideoReq)                returns (NewVideoRsp);
+    rpc RemoveVideo (RemoveVideoReq)          returns (RemoveVideoRsp);
+    rpc JudgeLike (JudgeLikeReq)              returns (JudgeLikeRsp);
+    rpc SetLike (setLikeReq)                  returns (setLikeRsp);
+    rpc SetPlay (PlayVideoReq)                returns (PlayVideoRsp);
+    rpc NewBarrage (newBarrageReq)            returns (newBarrageRsp);
+    rpc GetBarrage (getBarrageListReq)        returns (getBarrageListRsp);
+    rpc CheckVideo (checkVideoReq)            returns (checkVideoRsp);
+    rpc SaleVideo (saleVideoReq)              returns (saleVideoRsp);
+    rpc HaltVideo (haltVideoReq)              returns (haltVideoRsp);
+    rpc UserVideoList (userVideoListReq)      returns (userVideoListRsp);
+    rpc StatusVideoList (StatusVideoListReq)  returns (StatusVideoListRsp);
+    rpc AllVideoList (AllVideoListReq)        returns (AllVideoListRsp);
+    rpc TypeVideoList (TypeVideoListReq)      returns (TypeVideoListRsp);
+    rpc TagVideoList (TagVideoListReq)        returns (TagVideoListRsp);
+    rpc KeyVideoList (keyVideoListReq)        returns (keyVideoListRsp);
+}

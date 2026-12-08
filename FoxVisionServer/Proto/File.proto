@@ -1,0 +1,89 @@
+syntax = "proto3";
+package APIMessage;
+option cc_generic_services = true;
+import "Base.proto";
+
+
+//这是一个Http的图片上传请求结构
+//POST /HttpService/uploadPhoto?requestId=xxx&sessionId=xxx
+//因为这图片上传下载的请求没有正文,所以得我们自己去解析出来字段,而不是让RPC去解析.
+message HttpUploadImageReq {
+};
+message HttpUploadImageRsp {
+};
+//这是一个Rpc的图片上传请求结构
+message UploadImageReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    FileInfo FileInfo = 3;
+};
+message UploadImageResult {
+    optional string FileId = 1;
+};
+message UploadImageRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    UploadImageResult Result = 4;
+};
+
+//图片文件下载 
+message HttpDownloadImageReq {
+};
+message HttpDownloadImageRsp {
+};
+message DownloadImageReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string FileId = 3;
+};
+message DownloadImageRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    FileInfo Result = 4;
+};
+
+//视频上传 
+message HttpUploadVideoReq {
+};
+message HttpUploadVideoRsp {
+};
+message UploadVideoReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    FileInfo FileInfo = 3;
+};
+message UploadVideoResult {
+    optional string FileId = 1;
+};
+message UploadVideoRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    UploadVideoResult Result = 4;
+};
+
+// 视频下载 
+message HttpDownloadVideoReq {
+};
+message HttpDownloadVideoRsp {
+};
+message DownloadVideoReq {
+    optional string RequestId = 1;
+    optional string SessionId = 2;
+    optional string FileId = 3;
+};
+message DownloadVideoRsp {
+    optional string RequestId = 1;
+    optional int32 ErrorCode = 2;
+    optional string ErrorMessage = 3;
+    FileInfo Result = 4;
+};
+
+service FileService {
+    rpc UploadPhoto (UploadImageReq)     returns (UploadImageRsp);
+    rpc DownloadPhoto (DownloadImageReq) returns (DownloadImageRsp);
+    rpc UploadVideo (HttpUploadVideoReq) returns (HttpUploadVideoRsp);
+    rpc DownloadVideo (DownloadVideoReq) returns (DownloadVideoRsp);
+}
