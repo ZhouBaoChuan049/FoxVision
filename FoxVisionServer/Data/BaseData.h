@@ -5,10 +5,11 @@
 #include <odb/nullable.hxx>
 #include <odb/core.hxx>
 
-namespace FoxVision{
+namespace FoxVisionData{
 #pragma db object table("SessionMetaTable")
     class SessionInfo{
     public:
+        using Ptr = std::shared_ptr<SessionInfo>;
         SessionInfo();
         SessionInfo(
             unsigned long long id,
@@ -34,6 +35,7 @@ namespace FoxVision{
 #pragma db object table("FileMetaTable")
     class FileInfo{
     public:
+        using Ptr = std::shared_ptr<FileInfo>;
         FileInfo();
         FileInfo(unsigned long long id,
             std::string fileid,
@@ -69,5 +71,12 @@ namespace FoxVision{
         unsigned int _FileSize ;
         #pragma db type("VARCHAR(16)")
         std::string _FileMime ;
+    };
+
+#pragma db view object(SessionInfo) \
+                        query((?))
+    struct SessionPtr{
+        using Ptr = std::shared_ptr<SessionPtr>;
+        std::shared_ptr<SessionInfo> session;
     };
 }

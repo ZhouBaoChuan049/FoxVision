@@ -2,7 +2,7 @@
 
 #include <utility>
 
-namespace FoxVision{
+namespace FoxVisionData{
     //SessionInfo###########################################################################
     SessionInfo::SessionInfo() = default;
     SessionInfo::SessionInfo(

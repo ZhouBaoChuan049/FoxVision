@@ -71,6 +71,7 @@ namespace MicroSeedMessageQueue{
     };
     class Publisher{
     public:
+        using Ptr = std::shared_ptr<Publisher>;
         Publisher(MessageQueueClient::MQPtr client, 
             DeclareSetting setting);
         bool publish(std::string messagebody);
@@ -80,6 +81,7 @@ namespace MicroSeedMessageQueue{
     };
     class Subscriber{
     public: 
+        using Ptr = std::shared_ptr<Subscriber>;
         Subscriber(MessageQueueClient::MQPtr client, 
             DeclareSetting setting);
         void subscribe(MessageCallBack&& callback);
