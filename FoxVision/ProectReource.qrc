@@ -4,5 +4,6 @@
         <file>image/logo/StartUpPageLogo.png</file>
         <file>image/background/background.png</file>
         <file>image/background/background_frost.png</file>
+        <file>image/head/head.png</file>
     </qresource>
 </RCC>

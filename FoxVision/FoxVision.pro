@@ -13,7 +13,11 @@ SOURCES += \
     StartUpPage.cpp \
     main.cpp \
     FoxVision.cpp \
-    TitleBar.cpp
+    TitleBar.cpp \
+    SideToolbar.cpp \
+    ToolbarIcons.cpp \
+    SideToolButton.cpp \
+    SideUserBadge.cpp
 
 # 海报墙源码（wall/ 子目录，$$files 展开为绝对路径，规避 qmake glob 相对路径问题）
 SOURCES += $$files($$PWD/wall/app/*.cpp) \
@@ -25,7 +29,11 @@ SOURCES += $$files($$PWD/wall/app/*.cpp) \
 HEADERS += \
     FoxVision.h \
     StartUpPage.h \
-    TitleBar.h
+    TitleBar.h \
+    SideToolbar.h \
+    ToolbarIcons.h \
+    SideToolButton.h \
+    SideUserBadge.h
 
 HEADERS += $$files($$PWD/wall/app/*.h) \
     $$files($$PWD/wall/core/*.h) \

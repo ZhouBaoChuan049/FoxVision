@@ -1,6 +1,7 @@
 #include "FoxVision.h"
 #include "ui_FoxVision.h"
 #include "TitleBar.h"
+#include "SideToolbar.h"
 
 #include "app/PosterWallPage.h"
 
@@ -140,6 +141,10 @@ void FoxVision::SetUi()
     contentLayout->setSpacing(0);
     contentLayout->addWidget(m_posterWall);
 
+    // 左侧工具栏空白容器：覆盖在海报墙之上，不加入 contentLayout，
+    // 因此不挤压画布、不改动背景；几何在 SetSideToolbar 中同步。
+    SetSideToolbar();
+
     // 顶部栏显隐：海报墙的 QGraphicsView 会消费 contentWidget 的鼠标事件，
     // 事件驱动的触发失效，改用定时轮询全局鼠标位置
     m_hoverPollTimer = new QTimer(this);
@@ -261,6 +266,15 @@ void FoxVision::UpdateTitleBarBackdrop()
 }
 
 //顶部栏：覆盖式 Overlay，默认隐藏，鼠标靠近主界面上边界时平滑浮现
+void FoxVision::SetSideToolbar()
+{
+    // 直接挂到 contentWidget 而不加入 contentLayout：
+    // 布局仍只管理海报墙，工具栏作为透明 Overlay 浮在其上，互不干扰。
+    m_sideToolbar = new SideToolbarWidget(ui->contentWidget);
+    m_sideToolbar->syncGeometry(ui->contentWidget->size());
+    m_sideToolbar->raise();  // 置于海报墙之上（顶部栏随后创建，仍在其上）
+}
+
 void FoxVision::SetTopBar()
 {
     m_titleBar = new TitleBarWidget(ui->contentWidget);
@@ -860,8 +874,10 @@ void FoxVision::UpdateWindowState()
     ApplyExpandedLayout(expanded);
     ui->rootLayout->activate();  // 立即应用布局，保证后续读取到最终尺寸
 
-    // 窗口状态切换后补齐背景与顶部栏同步
+    // 窗口状态切换后补齐背景与覆盖层同步
     UpdateBackground();
+    if (m_sideToolbar)
+        m_sideToolbar->syncGeometry(ui->contentWidget->size());
     if (m_titleBar) {
         m_titleBar->syncGeometry(ui->contentWidget->size());
         // 最大化/全屏后顶部栏是收起的，没必要在动画结束这一帧抓图+模糊。
@@ -891,6 +907,8 @@ bool FoxVision::eventFilter(QObject *obj, QEvent *event)
             if (!m_windowAnimating) {
                 UpdateContentMask();
                 UpdateBackground();
+                if (m_sideToolbar)
+                    m_sideToolbar->syncGeometry(ui->contentWidget->size());
                 if (m_titleBar) {
                     UpdateTitleBarBackdrop();
                     m_titleBar->syncGeometry(ui->contentWidget->size());
@@ -955,6 +973,8 @@ void FoxVision::resizeEvent(QResizeEvent *event)
     }
     UpdateContentMask();
     UpdateBackground();
+    if (m_sideToolbar)
+        m_sideToolbar->syncGeometry(ui->contentWidget->size());
     if (m_titleBar) {
         UpdateTitleBarBackdrop();
         m_titleBar->syncGeometry(ui->contentWidget->size());

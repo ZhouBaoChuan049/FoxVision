@@ -14,6 +14,7 @@ class FoxVision;
 QT_END_NAMESPACE
 
 class TitleBarWidget;
+class SideToolbarWidget;
 class QTimer;
 class QPropertyAnimation;
 class QVariantAnimation;
@@ -36,6 +37,8 @@ private:
     void SetUi();
     // 顶部栏（毛玻璃 + 四个窗口控制按钮）独立封装，见 TitleBarWidget
     void SetTopBar();
+    // 左侧工具栏空白容器（Overlay，不参与内容区布局），见 SideToolbarWidget
+    void SetSideToolbar();
     // 主界面背景：等比铺满后居中裁剪，不拉伸变形
     void UpdateBackground();
     // 内容区圆角裁剪：最大化/全屏时取消，正常态只裁内容，不裁外围阴影
@@ -83,6 +86,7 @@ protected:
 private:
     QPoint m_dragOffset;      // 鼠标全局位置与窗口左上角的偏移
     TitleBarWidget *m_titleBar = nullptr;
+    SideToolbarWidget *m_sideToolbar = nullptr;  // 左侧工具栏空白容器（Overlay，不参与布局）
     QTimer *m_hideDelayTimer = nullptr;  // 顶部栏隐藏延迟（避免鼠标快速移动闪烁）
     QTimer *m_hoverPollTimer = nullptr;  // 顶部栏显隐轮询定时器
     QElapsedTimer m_backdropRefreshClock; // 限制实时毛玻璃抓图频率，避免影响画布帧率

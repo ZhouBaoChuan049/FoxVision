@@ -22,6 +22,11 @@ constexpr int   kBlurRadius     = 14;    // 毛玻璃采样模糊半径
 constexpr qreal kIconOpacity    = 0.75;  // 深色背景下图标默认透明度
 constexpr qreal kPenWidth       = 1.5;
 
+// 毛玻璃通透度：模糊层以略低于 1 的透明度绘制，让底层清晰画布透出一部分；
+// 中性色调层压到极轻，只保留白色控件所需的最低对比。
+constexpr qreal kGlassLayerOpacity = 0.45; // 模糊层不透明度（越小越通透）
+constexpr int   kGlassTintAlpha    = 8;    // 中性色调层 alpha（原 72）
+
 constexpr int   kBackdropAnimMs = 180;   // 背景透明度动画时长
 constexpr int   kControlsAnimMs = 200;   // 按钮组动画时长
 constexpr int   kHoverAnimMs    = 150;   // 按钮悬停透明度过渡时长
@@ -452,16 +457,19 @@ void TitleBarWidget::paintEvent(QPaintEvent *)
     path.closeSubpath();
     painter.setClipPath(path);
 
-    // 实时背景模糊：采样并模糊后的海报墙顶部条带
+    // 实时背景模糊：采样并模糊后的海报墙顶部条带。
+    // 以 kGlassLayerOpacity 绘制，让底层清晰内容透出一部分，玻璃感更通透。
     if (!m_backdrop.isNull()) {
+        painter.setOpacity(m_backdropOpacity * kGlassLayerOpacity);
         painter.drawPixmap(rect(), m_backdrop, m_backdrop.rect());
+        painter.setOpacity(m_backdropOpacity);
     }
-    // 适当的材质层同时提升模糊观感和白色控件的可读性
-    painter.fillRect(rect(), QColor(12, 13, 16, 72));
+    // 极轻中性色调层：仅保证白色控件最低可读性，不再压暗背景。
+    painter.fillRect(rect(), QColor(12, 13, 16, kGlassTintAlpha));
     painter.setClipping(false);
 
-    // 极细底部分隔线增强层次
-    painter.setPen(QPen(QColor(255, 255, 255, 28), 1));
+    // 极细底部分隔线增强层次（同步减淡）
+    painter.setPen(QPen(QColor(255, 255, 255, 12), 1));
     painter.drawLine(QPointF(0, height() - 0.5), QPointF(width(), height() - 0.5));
 }
 

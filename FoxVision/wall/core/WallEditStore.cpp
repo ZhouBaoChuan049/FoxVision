@@ -27,8 +27,9 @@ QHash<int, QPointF> WallEditStore::load()
         return out;
 
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isObject() || doc.object().value(QStringLiteral("version")).toInt(0) < 2)
-        return out; // 旧瀑布流坐标不迁移到 Bravais 块布局
+    // v2 是等间距 136 网格的坐标；v3 起改为列/行独立 pitch，旧坐标会让新尺寸卡片互相重叠。
+    if (!doc.isObject() || doc.object().value(QStringLiteral("version")).toInt(0) < 3)
+        return out;
 
     const QJsonArray items = doc.object().value(QStringLiteral("cards")).toArray();
     for (const QJsonValue &v : items) {
@@ -57,7 +58,7 @@ bool WallEditStore::save(const QHash<int, QPointF> &positions)
     }
 
     QJsonObject root;
-    root.insert(QStringLiteral("version"), 2);
+    root.insert(QStringLiteral("version"), 3);
     root.insert(QStringLiteral("cards"), items);
 
     QFile file(filePath());

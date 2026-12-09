@@ -1,6 +1,7 @@
 #include "FoxVision.h"
 #include "StartUpPage.h"
 #include "TitleBar.h"
+#include "SideToolButton.h"
 #include <QAbstractButton>
 #include <QApplication>
 #include <QIcon>
@@ -24,8 +25,13 @@ int main(int argc, char *argv[])
         for (QTimer *timer : w.findChildren<QTimer *>())
             timer->stop();
         const QString dir = QCoreApplication::applicationDirPath();
+        // 只查顶部栏内的按钮：左侧工具栏现在也有 QAbstractButton，
+        // 直接 findChildren 整个窗口会打乱窗口控制按钮的索引。
         auto click = [&w](int index) {
-            const auto buttons = w.findChildren<QAbstractButton *>();
+            auto *bar = w.findChild<TitleBarWidget *>();
+            if (!bar)
+                return;
+            const auto buttons = bar->findChildren<QAbstractButton *>();
             if (buttons.size() > index)
                 buttons.at(index)->click();
         };
@@ -40,6 +46,45 @@ int main(int argc, char *argv[])
             w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_restored.png")));
         });
         QTimer::singleShot(2600, &a, &QCoreApplication::quit);
+        return a.exec();
+    }
+
+    // hover 冒烟：强制未选中按钮进入 hover 态，验证悬停背景无白边。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_HOVER")) {
+        FoxVision w;
+        w.show();
+        for (QTimer *timer : w.findChildren<QTimer *>())
+            timer->stop();
+        if (auto *b = w.findChild<SideToolButton *>(QStringLiteral("navMine")))
+            b->setHoverProgress(1.0);
+        QTimer::singleShot(300, [&w]() {
+            const QString dir = QCoreApplication::applicationDirPath();
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_hover.png")));
+        });
+        QTimer::singleShot(600, &a, &QCoreApplication::quit);
+        return a.exec();
+    }
+
+    // 工具栏交互冒烟：点击 Creator / Mine 验证互斥选中态与切换动画。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_TOOLBAR")) {
+        FoxVision w;
+        w.show();
+        for (QTimer *timer : w.findChildren<QTimer *>())
+            timer->stop();
+        const QString dir = QCoreApplication::applicationDirPath();
+        auto clickNav = [&w](const char *name) {
+            if (auto *b = w.findChild<QAbstractButton *>(QString::fromLatin1(name)))
+                b->click();
+        };
+        QTimer::singleShot(300, [&]() { clickNav("navCreator"); });
+        QTimer::singleShot(850, [&w, dir]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_toolbar_creator.png")));
+        });
+        QTimer::singleShot(1000, [&]() { clickNav("navMine"); });
+        QTimer::singleShot(1550, [&w, dir]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_toolbar_mine.png")));
+        });
+        QTimer::singleShot(1800, &a, &QCoreApplication::quit);
         return a.exec();
     }
 
