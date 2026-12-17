@@ -52,9 +52,9 @@ message CacheToDBMsg {
 
 | 项目 | 值 |
 |---|---|
-| 交换机 | `delete_cache_exchange`（延迟消息类型，3s） |
-| 队列 | `delete_cache_queue` |
-| BindingKey | `delete_cache_queue` |
+| 交换机 | `DeleteCacheExchange`（延迟消息类型，3s） |
+| 队列 | `DeleteCacheQueue` |
+| BindingKey | `DeleteCacheKey` |
 
 **消息格式**
 

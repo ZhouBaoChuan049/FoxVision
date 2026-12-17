@@ -1,3 +1,5 @@
+#pragma once
+
 #include "BaseData.h"
 #include "BaseData-odb.hxx"
 #include "../../CppMicroSeed/Include/Odb.h"

@@ -1,3 +1,5 @@
+#pragma once
+
 #include <odb/database.hxx>
 #include <odb/exception.hxx>
 #include <odb/mysql/transaction.hxx>

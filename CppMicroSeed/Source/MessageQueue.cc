@@ -50,6 +50,7 @@ namespace MicroSeedMessageQueue{
             //第一把锁，是为了防止同时有两个线程并发的进行声明,操作channel会出问题.
             std::unique_lock<std::mutex> DeclaredLock(_DeclaredMutex);
             std::unique_lock<std::mutex> Lock(_Mutex);
+            _Done = false;
             std::string Exchange, Queue, BindKey;
             if(is_dlx == true){
                 Exchange = setting.DLX_ExchangeName();
@@ -64,7 +65,10 @@ namespace MicroSeedMessageQueue{
                 Exchange,
                 TransformTypeFromString(setting.ExchangeType),
                 AMQP::autodelete).onError([=](const char* ErrMessage){
+                                    {std::lock_guard<std::mutex> Guard(_Mutex); _Done = true;}
+                                    _Cv.notify_all();
                                     ERR("交换机[{}]声明失败!详细错误信息查看[{}]",Exchange,ErrMessage);
+                                    abort();
                                 }).onSuccess([=](){//C++17标准允许隐式捕捉this指针
                                     //因为异步回调的执行时间不确定，可能晚于当前函数中局部变量的生命周期
                                     //就是说，异步回调执行的时候，我们的这个函数可能已经结束了，栈帧已经被释放了。
@@ -76,7 +80,6 @@ namespace MicroSeedMessageQueue{
                                         .onSuccess([=](const std::string& Name,
                                             uint32_t MessageCount,
                                             uint32_t ConsumerCount){
-                                                _Cv.notify_all();
                                                 INF("声明队列[{}]成功",Name);
                                                 INF("队列中有[{}]个消息",MessageCount);
                                                 INF("队列中有[{}]个消费者",ConsumerCount);
@@ -85,21 +88,31 @@ namespace MicroSeedMessageQueue{
                                                     Exchange,
                                                     Queue,
                                                     BindKey).onSuccess([=](){
+                                                        {std::lock_guard<std::mutex> Guard(_Mutex); _Done = true;}
                                                         _Cv.notify_all();
                                                         INF("绑定交换机和队列成功!");
                                                     }).onError([=](const char* ErrMessage){
+                                                        {std::lock_guard<std::mutex> Guard(_Mutex); _Done = true;}
                                                         _Cv.notify_all();
                                                         ERR("绑定交换机和队列失败!错误信息:[{}]",ErrMessage);
                                                         abort();
                                                     });
                                         })//这个调用链还有先后顺序,onError返回的不是DeferredQueue调用不了onSuccess
                                         .onError([=](const char* ErrMessage){
+                                            {std::lock_guard<std::mutex> Guard(_Mutex); _Done = true;}
                                             _Cv.notify_all();
                                             ERR("队列声明失败!错误信息:[{}]",ErrMessage);
                                             abort();
                                         });
                                 });
-        _Cv.wait(Lock);
+        //这里是考量一种通知丢失的小概率情况,为什么通知会丢失？
+        //当主线程在等待通知时,如果回调先执行,那么主线程就会丢失通知.
+        //我们有了这个done标记位，即使通知丢了也不影响,比如回调先执行的情况:
+        // 1. 回调: _Done = true,notify_all()  (此时没人睡,通知丢了,但没关系)
+        // 2. 主线程: 走到 while(!_Done) → 看到true → 不进循环 → 直接返回
+        while(!_Done){
+            _Cv.wait(Lock);
+        }
     }
     void MessageQueueClient::Declare(const DeclareSetting& setting){
         std::string Type = setting.ExchangeType;
@@ -119,10 +132,15 @@ namespace MicroSeedMessageQueue{
         const std::string& body){
             return _Channel.publish(exchange,routekey,body);
     }
+    bool MessageQueueClient::RemoveQueue(const std::string& queue){
+        //删除队列,用于清理参数已经变化的旧队列(队列参数不能在原队列上修改)
+        return _Channel.removeQueue(queue);
+    }
     void MessageQueueClient::consume(
         const std::string& queue, const MessageCallBack& callback){
             std::unique_lock<std::mutex> DeclaredLock(_DeclaredMutex);
             std::unique_lock<std::mutex> Lock(_Mutex);
+            _Done = false;
             _Channel.consume(queue).onMessage([=](
                 //这里不应该加唤醒:
                 //"收到消息"不该是"唤醒某个等待者"的信号，
@@ -135,14 +153,18 @@ namespace MicroSeedMessageQueue{
                                         if(callback) callback(message.body(), message.bodySize());
                                         _Channel.ack(deliveryTag);
                                     }).onSuccess([=](){
+                                        {std::lock_guard<std::mutex> Guard(_Mutex); _Done = true;}
                                         _Cv.notify_all();
                                         INF("订阅队列消息成功!");
                                     }).onError([=](const char* ErrMessage){
+                                        {std::lock_guard<std::mutex> Guard(_Mutex); _Done = true;}
                                         _Cv.notify_all();
                                         INF("订阅队列消息失败!错误信息:[{}]",ErrMessage);
                                         abort();     
                                     });
-         _Cv.wait(Lock);
+         while(!_Done){
+             _Cv.wait(Lock);
+         }
     }
     void MessageQueueClient::Wait(){
         //看那张设计图,我们的线程1(业务执行线程)他是异步执行的,
