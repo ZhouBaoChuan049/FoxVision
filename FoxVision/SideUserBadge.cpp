@@ -15,7 +15,7 @@ constexpr int   kNamePixelSize  = 12;
 SideUserBadge::SideUserBadge(QWidget *parent)
     : QAbstractButton(parent)
 {
-    setFocusPolicy(Qt::NoFocus);
+    setFocusPolicy(Qt::TabFocus);   // 键盘可达，焦点环在 paintEvent 绘制
     setCursor(Qt::PointingHandCursor);
     setAutoFillBackground(false);
     m_name = QStringLiteral("User");
@@ -101,13 +101,20 @@ void SideUserBadge::paintEvent(QPaintEvent *)
     painter.setPen(QPen(QColor(230, 232, 236, 110), 0.8));
     painter.drawEllipse(avatarRect.adjusted(3.5, 3.5, -3.5, -3.5));
 
-    // 用户名：加粗、居中，位于头像下方。
+    // 用户名：加粗、居中，位于头像下方（字重与导航按钮统一为 Bold）。
     QFont font = painter.font();
     font.setPixelSize(kNamePixelSize);
-    font.setWeight(QFont::DemiBold);
+    font.setWeight(QFont::Bold);
     painter.setFont(font);
     painter.setPen(QColor(0xE4, 0xE6, 0xEA));
     const QRectF nameRect(rect().left(), cy + kAvatarDiameter / 2.0 + 6.0,
                           rect().width(), 22.0);
     painter.drawText(nameRect, Qt::AlignHCenter | Qt::AlignVCenter, m_name);
+
+    // 键盘焦点环：围绕头像的淡青蓝细环，与按钮的焦点语言一致。
+    if (hasFocus()) {
+        painter.setPen(QPen(QColor(140, 180, 235, 100), 1.3));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(avatarRect.adjusted(-2.5, -2.5, 2.5, 2.5));
+    }
 }

@@ -26,7 +26,8 @@ SideToolButton::SideToolButton(ToolbarIcon icon, const QString &text, Style styl
     , m_style(style)
 {
     setCheckable(checkable);
-    setFocusPolicy(Qt::NoFocus);
+    // TabFocus：键盘可到达（operate 准则要求 focus 可见），焦点环在 paintEvent 绘制。
+    setFocusPolicy(Qt::TabFocus);
     setCursor(Qt::PointingHandCursor);
     setAttribute(Qt::WA_OpaquePaintEvent, false);
     setAutoFillBackground(false);
@@ -155,12 +156,12 @@ void SideToolButton::paintEvent(QPaintEvent *)
     if (m_hover > 0.0)
         bgAlpha += 10.0 * m_hover;
     if (checked)
-        bgAlpha += 30.0;
+        bgAlpha += 38.0;   // 选中 pill 在深色底上要清晰可辨
     if (down)
         bgAlpha += 8.0;
     if (bgAlpha > 0.5) {
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(150, 153, 160, qMin(64, qRound(bgAlpha))));
+        painter.setBrush(QColor(150, 153, 160, qMin(72, qRound(bgAlpha))));
         painter.drawRoundedRect(r, m_radius, m_radius);
     }
 
@@ -171,6 +172,14 @@ void SideToolButton::paintEvent(QPaintEvent *)
         painter.setPen(Qt::NoPen);
         painter.setBrush(tint);
         painter.drawRoundedRect(r, m_radius, m_radius);
+    }
+
+    // 键盘焦点环：淡青蓝细环，内缩留出间隙，深色底上可见但不刺眼。
+    if (hasFocus()) {
+        painter.setPen(QPen(QColor(140, 180, 235, 100), 1.3));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(1.6, 1.6, -1.6, -1.6),
+                                m_radius + 1.5, m_radius + 1.5);
     }
 
     // 前景色：强调色优先（Creator 恒为青绿），否则中性灰 → 近白。

@@ -24,7 +24,7 @@ const QColor kGradientRight(0x2C, 0x2F, 0x33);
 constexpr int kSideInset   = 10;
 constexpr int kTopInset    = 42;
 constexpr int kBottomInset = 18;
-constexpr int kRowSpacing  = 10;
+constexpr int kRowSpacing  = 12;   // 组间节奏；组内（导航列、功能行）另用更紧的间距
 
 // Creator 的浅青绿强调色：只在图标/文字与选中态淡色底纹上出现。
 const QColor kCreatorAccent(0x83, 0xCE, 0xBE);
@@ -83,23 +83,30 @@ void SideToolbarWidget::buildUi()
     topRow->addStretch(1);
     root->addLayout(topRow);
 
-    // 2) 三个竖排文字导航按钮，互斥选中，默认 FoxVision
+    // 2) 三个竖排文字导航按钮，互斥选中，默认 FoxVision。
+    //    组内用紧凑间距（4px）聚成一组，与上下区域之间再用根布局的大间距拉开——
+    //    紧组、疏隔的节奏比全程同距更符合布局准则。
     m_navGroup = new QButtonGroup(this);
     m_navGroup->setExclusive(true);
 
-    auto addNav = [this, root](const QString &name, const QString &objectName) {
+    auto *navCol = new QVBoxLayout;
+    navCol->setContentsMargins(0, 0, 0, 0);
+    navCol->setSpacing(4);
+
+    auto addNav = [this, navCol](const QString &name, const QString &objectName) {
         auto *button = new SideToolButton(ToolbarIcon::None, name,
                                           SideToolButton::Style::VerticalText,
                                           this, /*checkable=*/true);
         button->setObjectName(objectName);
         m_navGroup->addButton(button);
-        root->addWidget(button, 0, Qt::AlignHCenter);   // 窄胶囊水平居中
+        navCol->addWidget(button, 0, Qt::AlignHCenter);
         return button;
     };
     auto *fox = addNav(QStringLiteral("FoxVision"), QStringLiteral("navFox"));
     addNav(QStringLiteral("Mine"), QStringLiteral("navMine"));
     addNav(QStringLiteral("Admin"), QStringLiteral("navAdmin"));
     fox->setChecked(true);
+    root->addLayout(navCol);
 
     root->addStretch(1);
 
@@ -123,8 +130,12 @@ void SideToolbarWidget::buildUi()
         m_userBadge->setAvatar(avatar);
     root->addWidget(m_userBadge, 0, Qt::AlignHCenter);
 
-    // 5) 功能按钮：搜索 / 设置并排，窗口布局 / 更多并排
-    auto addFunctionRow = [this, root](ToolbarIcon first, ToolbarIcon second) {
+    // 5) 功能按钮：搜索 / 设置并排，窗口布局 / 更多并排。
+    //    两行同属一个功能组，用子列紧凑排列（8px），与上方用户区用根间距隔开。
+    auto *funcCol = new QVBoxLayout;
+    funcCol->setContentsMargins(0, 0, 0, 0);
+    funcCol->setSpacing(8);
+    auto addFunctionRow = [this, funcCol](ToolbarIcon first, ToolbarIcon second) {
         auto *row = new QHBoxLayout;
         row->setContentsMargins(0, 0, 0, 0);
         row->setSpacing(6);
@@ -132,10 +143,11 @@ void SideToolbarWidget::buildUi()
         auto *b = new SideToolButton(second, QString(), SideToolButton::Style::Icon, this);
         row->addWidget(a, 1);
         row->addWidget(b, 1);
-        root->addLayout(row);
+        funcCol->addLayout(row);
     };
     addFunctionRow(ToolbarIcon::Search, ToolbarIcon::Settings);
     addFunctionRow(ToolbarIcon::Layout, ToolbarIcon::More);
+    root->addLayout(funcCol);
 }
 
 void SideToolbarWidget::syncGeometry(const QSize &contentSize)

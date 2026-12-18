@@ -55,8 +55,10 @@ int main(int argc, char *argv[])
         w.show();
         for (QTimer *timer : w.findChildren<QTimer *>())
             timer->stop();
-        if (auto *b = w.findChild<SideToolButton *>(QStringLiteral("navMine")))
+        if (auto *b = w.findChild<SideToolButton *>(QStringLiteral("navMine"))) {
             b->setHoverProgress(1.0);
+            b->setFocus(Qt::OtherFocusReason);   // 同时验证焦点环
+        }
         QTimer::singleShot(300, [&w]() {
             const QString dir = QCoreApplication::applicationDirPath();
             w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_hover.png")));
