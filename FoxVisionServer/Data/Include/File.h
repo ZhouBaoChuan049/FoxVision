@@ -2,7 +2,7 @@
 
 #include "BaseData.h"
 #include "BaseData-odb.hxx"
-#include "../../CppMicroSeed/Include/Odb.h"
+#include "../../../CppMicroSeed/Include/Odb.h"
 
 namespace FoxVisionData{
     class FileData{

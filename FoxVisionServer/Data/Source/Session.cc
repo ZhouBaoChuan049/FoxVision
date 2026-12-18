@@ -12,70 +12,88 @@ namespace FoxVisionData{
     const std::string SessionData::_FieldPrimaryKey = "id";
     const int SessionData::_CacheExpire;
     //业务接口
+    //这种方式实例化的对象只能进行新增和获取
+    SessionData::SessionData(
+        odb::transaction& mtx,
+        sw::redis::Transaction& rtx
+    ): _Database(mtx.database())
+     , _Redis(std::make_shared<sw::redis::Redis>(rtx.redis())){}
+    //复用外部已有的缓存同步对象,避免每个实例重复订阅消息队列
+    SessionData::SessionData(
+        odb::transaction& mtx,
+        sw::redis::Transaction& rtx,
+        const RemoveCache::Ptr& removesync
+    ): _Database(mtx.database())
+     , _Redis(std::make_shared<sw::redis::Redis>(rtx.redis()))
+     , _removehandle(removesync){}
+    //自己创建缓存同步对象
     SessionData::SessionData(
         odb::transaction& mtx,
         sw::redis::Transaction& rtx,
         const MicroSeedMessageQueue::MessageQueueClient::MQPtr& MqClient
     ): _Database(mtx.database())
      , _Redis(std::make_shared<sw::redis::Redis>(rtx.redis()))
-     , _removehandle(_Redis, MqClient){}
+     , _removehandle(std::make_shared<RemoveCache>(_Redis, MqClient)){}
     void SessionData::Insert(SessionInfo& session){
-        InsertIntoDb(session);
+        InternalInsertIntoDb(session);
     }
     void SessionData::Update(SessionInfo& session){
-        auto ss = SelectSessionFromDbBySid(session.GetSessionId());
+        auto ss = InternalSelectSessionFromDbBySid(session.GetSessionId());
         if(!ss){
-            InsertIntoDb(session);
+            InternalInsertIntoDb(session);
             return;
         }
         //双写策略
-        UpdateSessionFromDb(session);
-        RemoveSessionFromRedisBySid(session.GetSessionId());
-        _removehandle.Sync({getCacheKey(session.GetSessionId())});
+        InternalUpdateSessionFromDb(session);
+        InternalRemoveSessionFromRedisBySid(session.GetSessionId());
+        if(_removehandle)
+            _removehandle->Sync({InternalGetCacheKey(session.GetSessionId())});
     }
     void SessionData::RemoveBySid(const std::string& sessionid){
-        RemoveSessionFromDbBySid(sessionid);
-        RemoveSessionFromRedisBySid(sessionid);
-        _removehandle.Sync({getCacheKey(sessionid)});
+        InternalRemoveSessionFromDbBySid(sessionid);
+        InternalRemoveSessionFromRedisBySid(sessionid);
+        if(_removehandle)
+            _removehandle->Sync({InternalGetCacheKey(sessionid)});
     }
     void SessionData::RemoveByUid(const std::string& userid){
-        std::vector<SessionInfo::Ptr> sessions = SelectSessionFromDbByUid(userid);
+        std::vector<SessionInfo::Ptr> sessions = InternalSelectSessionFromDbByUid(userid);
         if(sessions.empty())
             return;
         std::vector<std::string> cacheKeys;
         for (const auto& session : sessions) {
             DBG("删除用户{}原有的会话{}", userid, session->GetSessionId());
-            cacheKeys.push_back(getCacheKey(session->GetSessionId()));
-            RemoveSessionFromRedisBySid(session->GetSessionId());
+            cacheKeys.push_back(InternalGetCacheKey(session->GetSessionId()));
+            InternalRemoveSessionFromRedisBySid(session->GetSessionId());
         }
-        _removehandle.Sync(cacheKeys);
-        RemoveSessionFromDbByUid(userid);
+        if(_removehandle)
+            _removehandle->Sync(cacheKeys);
+        InternalRemoveSessionFromDbByUid(userid);
     }
     SessionInfo::Ptr SessionData::SelectBySid(const std::string& sessionid){
-        auto session = SelectSessionFromRedisBySid(sessionid);
+        auto session = InternalSelectSessionFromRedisBySid(sessionid);
         if (session) {
             return session;
         }
-        session = SelectSessionFromDbBySid(sessionid);
+        session = InternalSelectSessionFromDbBySid(sessionid);
         if (session) {
-            InsertSessionIntoRedis(*session);
+            InternalInsertSessionIntoRedis(*session);
         }
         return session;
     }
 
     //内部接口
-    std::string SessionData::getCacheKey(const std::string &sessionid){
+    std::string SessionData::InternalGetCacheKey(const std::string &sessionid){
         return _CachePrefix + sessionid;
     }
-    void SessionData::InsertIntoDb(SessionInfo& session){
+    void SessionData::InternalInsertIntoDb(SessionInfo& session){
         _Database.persist(session);
     }
-    SessionInfo::Ptr SessionData::SelectSessionFromDbBySid(const std::string& sessionid){
+    SessionInfo::Ptr SessionData::InternalSelectSessionFromDbBySid(const std::string& sessionid){
         typedef odb::query<SessionInfo> Query;
         SessionInfo::Ptr session(_Database.query_one<SessionInfo>(Query::SessionId == sessionid));
         return session;
     }
-    std::vector<SessionInfo::Ptr> SessionData::SelectSessionFromDbByUid(const std::string& userid){
+    std::vector<SessionInfo::Ptr> SessionData::InternalSelectSessionFromDbByUid(const std::string& userid){
         typedef odb::query<SessionInfo> Query;
         typedef odb::result<SessionInfo> Result;
         Result result = _Database.query<SessionInfo>(Query::UserId == userid);
@@ -85,21 +103,21 @@ namespace FoxVisionData{
         }
         return sessions;
     }
-    void SessionData::UpdateSessionFromDb(SessionInfo& session){
+    void SessionData::InternalUpdateSessionFromDb(SessionInfo& session){
         _Database.update(session);
     }
-    void SessionData::RemoveSessionFromDbBySid(const std::string& sessionid){
+    void SessionData::InternalRemoveSessionFromDbBySid(const std::string& sessionid){
         typedef odb::query<SessionInfo> Query;
         _Database.erase_query<SessionInfo>(Query::SessionId == sessionid);
     }
-    void SessionData::RemoveSessionFromDbByUid(const std::string& userid){
+    void SessionData::InternalRemoveSessionFromDbByUid(const std::string& userid){
         typedef odb::query<SessionInfo> Query;
         _Database.erase_query<SessionInfo>(Query::UserId == userid);
         //我这个uid能匹配多条记录会一并删除
     }
-    void SessionData::InsertSessionIntoRedis(SessionInfo& session){
+    void SessionData::InternalInsertSessionIntoRedis(SessionInfo& session){
         //会话缓存存放两个字段:一个是用户id一个是会话id
-        std::string key = getCacheKey(session.GetSessionId());
+        std::string key = InternalGetCacheKey(session.GetSessionId());
         std::unordered_map<std::string, std::string> sessionData;
         sessionData[_FieldSessionId] = session.GetSessionId();
         sessionData[_FieldPrimaryKey] = std::to_string(session.GetId());
@@ -109,8 +127,8 @@ namespace FoxVisionData{
         _Redis->hmset(key, sessionData.begin(), sessionData.end());
         _Redis->expire(key,std::chrono::seconds(_CacheExpire));
     }
-    SessionInfo::Ptr SessionData::SelectSessionFromRedisBySid(const std::string& sessionid){
-        std::string key = getCacheKey(sessionid);
+    SessionInfo::Ptr SessionData::InternalSelectSessionFromRedisBySid(const std::string& sessionid){
+        std::string key = InternalGetCacheKey(sessionid);
         std::unordered_map<std::string, std::string> sessionData;
         _Redis->hgetall(key, std::inserter(sessionData, sessionData.begin()));
         if (sessionData.empty())
@@ -127,8 +145,8 @@ namespace FoxVisionData{
         }
         return session;
     }
-    void SessionData::RemoveSessionFromRedisBySid(const std::string& sessionid){
-        std::string key = getCacheKey(sessionid);
+    void SessionData::InternalRemoveSessionFromRedisBySid(const std::string& sessionid){
+        std::string key = InternalGetCacheKey(sessionid);
         _Redis->del(key);
     }
 

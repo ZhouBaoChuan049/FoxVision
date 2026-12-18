@@ -14,7 +14,7 @@ object not persisted
 // Session.cc
 void SessionData::Update(SessionInfo& session){
     ...
-    UpdateSessionFromDb(session);   // _Database.update(session)
+    InternalUpdateSessionFromDb(session);   // _Database.update(session)
 ```
 
 

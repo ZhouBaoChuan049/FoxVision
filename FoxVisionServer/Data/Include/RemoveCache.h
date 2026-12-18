@@ -8,10 +8,10 @@
 
 #include "BaseData.h"
 #include "BaseData-odb.hxx"
-#include "../../CppMicroSeed/Include/Odb.h"
-#include "../../CppMicroSeed/Include/Redispp.h"
-#include "../../CppMicroSeed/Include/MessageQueue.h"
-#include "../../CppMicroSeed/Include/Log.h"
+#include "../../../CppMicroSeed/Include/Odb.h"
+#include "../../../CppMicroSeed/Include/Redispp.h"
+#include "../../../CppMicroSeed/Include/MessageQueue.h"
+#include "../../../CppMicroSeed/Include/Log.h"
 
 namespace FoxVisionData{
     class RemoveCache{
@@ -23,7 +23,7 @@ namespace FoxVisionData{
             );
             void Sync(const std::vector<std::string>& keys);
         private:
-            void CallBack(const char* body, size_t len);
+            void InternalCallBack(const char* body, size_t len);
         private:
             std::shared_ptr<sw::redis::Redis> _Redis;
             MicroSeedMessageQueue::Publisher::Ptr _Publisher;

@@ -16,7 +16,7 @@ namespace FoxVisionData{
         _Publisher = std::make_shared<MicroSeedMessageQueue::Publisher>(MqClient, settings);
         _Subscriber = std::make_shared<MicroSeedMessageQueue::Subscriber>(MqClient, settings);
         _Subscriber->subscribe(std::bind(
-            &RemoveCache::CallBack,
+            &RemoveCache::InternalCallBack,
             this,
             std::placeholders::_1,
             std::placeholders::_2
@@ -34,7 +34,7 @@ namespace FoxVisionData{
         //然后发布消息等待延迟缓存删除
         _Publisher->publish(msg.SerializeAsString());
     }
-    void RemoveCache::CallBack(const char* body, size_t len){
+    void RemoveCache::InternalCallBack(const char* body, size_t len){
         APIMessage::DeleteCacheMsg msg;
         bool ret = msg.ParseFromArray(body, static_cast<int>(len));
         if(ret == false){
