@@ -1,3 +1,4 @@
+#pragma once
 #include "../../Data/Include/File.h"
 #include "../../Data/Include/Session.h"
 

@@ -1,5 +1,6 @@
 #pragma once
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <vector>
 #include <optional>
@@ -19,6 +20,7 @@ namespace MicroSeedFastDFS{
     };
     class FastDFSClient{
     public:
+        using Ptr = std::shared_ptr<FastDFSClient>;
         static void Init(const FastDFSSetting& settings);
         static void Destroy();
         static std::optional<std::string> UploadFromBuff(const std::string& buff);

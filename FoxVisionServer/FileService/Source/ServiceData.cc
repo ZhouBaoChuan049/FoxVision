@@ -20,8 +20,8 @@ namespace FileService{
                 INF("获取会话{}的用户名称成功",sessionid);
                 return session->GetUserId();
             }
-        }catch{
-            ERR("获取会话{}的用户名称失败",sessionid);
+        }catch(std::exception& e){
+            ERR("获取会话{}的用户名称失败:{}",sessionid,e.what());
         }
         return std::optional<std::string>();
     }
@@ -32,8 +32,8 @@ namespace FileService{
             FileHandle.Insert(fileinfo);
             MysqlTx.commit();
             return true;
-        }catch{
-            ERR("新增文件元信息失败");
+        }catch(std::exception& e){
+            ERR("新增文件元信息失败:{}",e.what());
         }
         return false;
     }
@@ -44,8 +44,8 @@ namespace FileService{
             FileHandle.Remove(fileid);
             MysqlTx.commit();
             return true;
-        }catch{
-            ERR("删除文件元信息失败");
+        }catch(std::exception& e){
+            ERR("删除文件元信息失败:{}",e.what());
         }
         return false;
     }
@@ -59,8 +59,8 @@ namespace FileService{
                 INFO("获取文件元信息成功");
                 return file;
             }
-        }catch{
-            ERR("获取文件元信息失败");
+        }catch(std::exception& e){
+            ERR("获取文件元信息失败:{}",e.what());
         }
         return nullptr;
     }
