@@ -84,6 +84,6 @@ message DownloadVideoRsp {
 service FileService {
     rpc UploadPhoto (UploadImageReq)     returns (UploadImageRsp);
     rpc DownloadPhoto (DownloadImageReq) returns (DownloadImageRsp);
-    rpc UploadVideo (HttpUploadVideoReq) returns (HttpUploadVideoRsp);
+    rpc UploadVideo (UploadVideoReq)     returns (UploadVideoRsp);
     rpc DownloadVideo (DownloadVideoReq) returns (DownloadVideoRsp);
 }

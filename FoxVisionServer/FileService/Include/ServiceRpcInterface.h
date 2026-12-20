@@ -17,8 +17,8 @@ namespace FileService{
             ::google::protobuf::Closure* done);
         void UploadVideo(
             google::protobuf::RpcController* controller,
-            const ::APIMessage::HttpUploadVideoReq* request,
-            ::APIMessage::HttpUploadVideoRsp* response,
+            const ::APIMessage::UploadVideoReq* request,
+            ::APIMessage::UploadVideoRsp* response,
             ::google::protobuf::Closure* done);
         void DownloadVideo(
             google::protobuf::RpcController* controller,
@@ -26,6 +26,7 @@ namespace FileService{
             ::APIMessage::DownloadVideoRsp* response,
             ::google::protobuf::Closure* done);
     private:
+        static constexpr size_t UuidLength = 16;//生成对外文件id的长度
         ServiceData::Ptr _ServiceDataHandle;
     };
 }

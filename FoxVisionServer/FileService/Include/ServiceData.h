@@ -18,6 +18,6 @@ namespace FileService{
         private:
             std::unique_ptr<odb::mysql::database> _MysqlHandle;
             std::shared_ptr<sw::redis::Redis> _RedisHandle;
-            RemoveCache::Ptr RemoveCache _CacheSync;
+            FoxVisionData::RemoveCache::Ptr _CacheSync;
     };
 }
