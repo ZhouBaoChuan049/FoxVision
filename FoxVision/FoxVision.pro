@@ -17,7 +17,11 @@ SOURCES += \
     SideToolbar.cpp \
     ToolbarIcons.cpp \
     SideToolButton.cpp \
-    SideUserBadge.cpp
+    SideUserBadge.cpp \
+    LoginWidgets.cpp \
+    LoginCodePage.cpp \
+    LoginPasswordPage.cpp \
+    LoginOverlay.cpp
 
 # 海报墙源码（wall/ 子目录，$$files 展开为绝对路径，规避 qmake glob 相对路径问题）
 SOURCES += $$files($$PWD/wall/app/*.cpp) \
@@ -33,7 +37,11 @@ HEADERS += \
     SideToolbar.h \
     ToolbarIcons.h \
     SideToolButton.h \
-    SideUserBadge.h
+    SideUserBadge.h \
+    LoginWidgets.h \
+    LoginCodePage.h \
+    LoginPasswordPage.h \
+    LoginOverlay.h
 
 HEADERS += $$files($$PWD/wall/app/*.h) \
     $$files($$PWD/wall/core/*.h) \

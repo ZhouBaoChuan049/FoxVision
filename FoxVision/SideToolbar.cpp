@@ -125,9 +125,13 @@ void SideToolbarWidget::buildUi()
     // 4) 用户信息：圆形头像 + 用户名，整体可点击（后续接入个人信息页）
     m_userBadge = new SideUserBadge(this);
     m_userBadge->setName(QStringLiteral("晓此方"));
-    const QPixmap avatar(QStringLiteral(":/image/head/head.png"));
+    // 示例头像替换为项目提供的默认用户头像（QRC 资源，非绝对路径）
+    const QPixmap avatar(QStringLiteral(":/image/head/user.png"));
     if (!avatar.isNull())
         m_userBadge->setAvatar(avatar);
+    // 点击头像 → 打开登录 / 注册交互层（连接只在此处建立一次）
+    connect(m_userBadge, &SideUserBadge::clicked,
+            this, &SideToolbarWidget::avatarClicked);
     root->addWidget(m_userBadge, 0, Qt::AlignHCenter);
 
     // 5) 功能按钮：搜索 / 设置并排，窗口布局 / 更多并排。

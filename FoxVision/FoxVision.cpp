@@ -2,6 +2,7 @@
 #include "ui_FoxVision.h"
 #include "TitleBar.h"
 #include "SideToolbar.h"
+#include "LoginOverlay.h"
 
 #include "app/PosterWallPage.h"
 
@@ -153,6 +154,7 @@ void FoxVision::SetUi()
     m_hoverPollTimer->start();
 
     SetTopBar();
+    SetLoginOverlay();
 }
 
 //主界面背景：等比缩放到铺满主界面，绘制时居中裁剪超出部分，保证图片不变形
@@ -247,7 +249,8 @@ void FoxVision::paintEvent(QPaintEvent *)
 // 调用方通过 m_backdropRefreshClock 限频；这里每次采样后重新计时。
 void FoxVision::UpdateTitleBarBackdrop()
 {
-    if (!m_titleBar || m_capturingBackdrop || m_draggingWindow) {
+    if (!m_titleBar || m_capturingBackdrop || m_draggingWindow
+        || (m_loginOverlay && m_loginOverlay->isOpen())) {
         return;
     }
 
@@ -273,6 +276,46 @@ void FoxVision::SetSideToolbar()
     m_sideToolbar = new SideToolbarWidget(ui->contentWidget);
     m_sideToolbar->syncGeometry(ui->contentWidget->size());
     m_sideToolbar->raise();  // 置于海报墙之上（顶部栏随后创建，仍在其上）
+}
+
+// 登录 / 注册交互层：挂在 contentWidget 上，默认隐藏，不参与任何主布局。
+void FoxVision::SetLoginOverlay()
+{
+    m_loginOverlay = new LoginOverlay(ui->contentWidget);
+    m_loginOverlay->syncGeometry(ui->contentWidget->size());
+
+    // 头像点击是登录界面的唯一入口，连接只在此处建立一次，避免重复连接。
+    connect(m_sideToolbar, &SideToolbarWidget::avatarClicked,
+            this, &FoxVision::OpenLogin);
+
+    // 关闭动画结束后恢复顶部栏轮询；主界面完整恢复，其余功能不受影响。
+    connect(m_loginOverlay, &LoginOverlay::closed, this, [this]() {
+        if (m_hoverPollTimer && !m_hoverPollTimer->isActive())
+            m_hoverPollTimer->start();
+    });
+
+    // 后端接口预留：当前工程没有账号服务，这里不做任何伪造的认证处理，
+    // 仅在需要接入真实实现时把这三个信号连到服务层即可。
+}
+
+void FoxVision::OpenLogin()
+{
+    if (!m_loginOverlay || m_loginOverlay->isOpen())
+        return;
+
+    // 登录打开期间顶部栏收起并停掉轮询：既避免毛玻璃抓图与登录快照互相干扰，
+    // 也避免每 120ms 的实时模糊挤占滑入动画的帧时间。
+    CancelHide();
+    if (m_titleBar)
+        m_titleBar->conceal();
+    if (m_hoverPollTimer)
+        m_hoverPollTimer->stop();
+
+    // grab() 会同步触发 Resize / LayoutRequest；沿用顶部栏的重入保护，
+    // 让事件过滤在本轮抓图期间跳过 UpdateTitleBarBackdrop()，杜绝递归。
+    m_capturingBackdrop = true;
+    m_loginOverlay->open();
+    m_capturingBackdrop = false;
 }
 
 void FoxVision::SetTopBar()
@@ -353,7 +396,8 @@ void FoxVision::ScheduleHide()
 //原事件驱动的顶部栏触发不再生效，这里每 50ms 检查一次鼠标是否靠近窗口顶部。
 void FoxVision::PollTopBarHover()
 {
-    if (!m_titleBar || !isVisible()) {
+    if (!m_titleBar || !isVisible()
+        || (m_loginOverlay && m_loginOverlay->isOpen())) {
         return;
     }
     if (m_draggingWindow) {
@@ -878,6 +922,8 @@ void FoxVision::UpdateWindowState()
     UpdateBackground();
     if (m_sideToolbar)
         m_sideToolbar->syncGeometry(ui->contentWidget->size());
+    if (m_loginOverlay)
+        m_loginOverlay->syncGeometry(ui->contentWidget->size());
     if (m_titleBar) {
         m_titleBar->syncGeometry(ui->contentWidget->size());
         // 最大化/全屏后顶部栏是收起的，没必要在动画结束这一帧抓图+模糊。
@@ -892,6 +938,15 @@ void FoxVision::UpdateWindowState()
 //把 contentWidget 收到的事件交给主窗口处理（集成海报墙后，仅剩尺寸同步）
 bool FoxVision::eventFilter(QObject *obj, QEvent *event)
 {
+    // 登录交互层打开时，Esc 优先关闭登录面板（焦点可能在输入框内）。
+    if (m_loginOverlay && m_loginOverlay->isOpen() && event->type() == QEvent::KeyPress) {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        if (keyEvent->key() == Qt::Key_Escape) {
+            m_loginOverlay->closePanel();
+            return true;
+        }
+    }
+
     // 全屏时 Esc 统一由主窗口处理，避免被海报墙的 keyPressEvent 抢先消费。
     if (m_isFullScreen && event->type() == QEvent::KeyPress) {
         auto *keyEvent = static_cast<QKeyEvent *>(event);
@@ -909,8 +964,12 @@ bool FoxVision::eventFilter(QObject *obj, QEvent *event)
                 UpdateBackground();
                 if (m_sideToolbar)
                     m_sideToolbar->syncGeometry(ui->contentWidget->size());
+                if (m_loginOverlay)
+                    m_loginOverlay->syncGeometry(ui->contentWidget->size());
                 if (m_titleBar) {
-                    UpdateTitleBarBackdrop();
+                    // 登录快照抓图期间跳过顶部栏采样，避免 grab() 递归。
+                    if (!(m_loginOverlay && m_loginOverlay->isCapturing()))
+                        UpdateTitleBarBackdrop();
                     m_titleBar->syncGeometry(ui->contentWidget->size());
                 }
             }
@@ -975,6 +1034,8 @@ void FoxVision::resizeEvent(QResizeEvent *event)
     UpdateBackground();
     if (m_sideToolbar)
         m_sideToolbar->syncGeometry(ui->contentWidget->size());
+    if (m_loginOverlay)
+        m_loginOverlay->syncGeometry(ui->contentWidget->size());
     if (m_titleBar) {
         UpdateTitleBarBackdrop();
         m_titleBar->syncGeometry(ui->contentWidget->size());

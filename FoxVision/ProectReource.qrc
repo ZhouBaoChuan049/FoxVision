@@ -2,8 +2,13 @@
     <qresource prefix="/">
         <file>image/logo/AppLogo.png</file>
         <file>image/logo/StartUpPageLogo.png</file>
+        <file>image/logo/FoxVisionLogoMono.png</file>
         <file>image/background/background.png</file>
         <file>image/background/background_frost.png</file>
         <file>image/head/head.png</file>
+        <file>image/head/user.png</file>
+        <file>image/Register/email.png</file>
+        <file>image/Register/code.png</file>
+        <file>image/Register/password.png</file>
     </qresource>
 </RCC>

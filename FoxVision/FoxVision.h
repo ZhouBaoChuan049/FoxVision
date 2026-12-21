@@ -15,6 +15,7 @@ QT_END_NAMESPACE
 
 class TitleBarWidget;
 class SideToolbarWidget;
+class LoginOverlay;
 class QTimer;
 class QPropertyAnimation;
 class QVariantAnimation;
@@ -39,6 +40,10 @@ private:
     void SetTopBar();
     // 左侧工具栏空白容器（Overlay，不参与内容区布局），见 SideToolbarWidget
     void SetSideToolbar();
+    // 登录 / 注册交互层（Overlay，挂在 contentWidget 上，不改动主布局）
+    void SetLoginOverlay();
+    // 点击左侧头像打开登录面板；期间停掉顶部栏轮询，避免抓图递归与多余开销
+    void OpenLogin();
     // 主界面背景：等比铺满后居中裁剪，不拉伸变形
     void UpdateBackground();
     // 内容区圆角裁剪：最大化/全屏时取消，正常态只裁内容，不裁外围阴影
@@ -87,6 +92,7 @@ private:
     QPoint m_dragOffset;      // 鼠标全局位置与窗口左上角的偏移
     TitleBarWidget *m_titleBar = nullptr;
     SideToolbarWidget *m_sideToolbar = nullptr;  // 左侧工具栏空白容器（Overlay，不参与布局）
+    LoginOverlay *m_loginOverlay = nullptr;      // 登录 / 注册交互层（Overlay，默认隐藏）
     QTimer *m_hideDelayTimer = nullptr;  // 顶部栏隐藏延迟（避免鼠标快速移动闪烁）
     QTimer *m_hoverPollTimer = nullptr;  // 顶部栏显隐轮询定时器
     QElapsedTimer m_backdropRefreshClock; // 限制实时毛玻璃抓图频率，避免影响画布帧率

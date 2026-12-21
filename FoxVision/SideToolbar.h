@@ -39,6 +39,10 @@ public:
     void setUserName(const QString &name);
     void setUserAvatar(const QPixmap &avatar);
 
+signals:
+    // 底部用户头像（含用户名）被点击：主窗口据此打开登录 / 注册交互层
+    void avatarClicked();
+
 protected:
     void paintEvent(QPaintEvent *event) override;
 

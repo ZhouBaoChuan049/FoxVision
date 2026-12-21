@@ -2,6 +2,9 @@
 #include "StartUpPage.h"
 #include "TitleBar.h"
 #include "SideToolButton.h"
+#include "SideUserBadge.h"
+#include "LoginOverlay.h"
+#include "LoginWidgets.h"
 #include <QAbstractButton>
 #include <QApplication>
 #include <QIcon>
@@ -87,6 +90,67 @@ int main(int argc, char *argv[])
             w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_toolbar_mine.png")));
         });
         QTimer::singleShot(1800, &a, &QCoreApplication::quit);
+        return a.exec();
+    }
+
+    // 登录界面冒烟：点击左侧头像 → 右侧滑入 → 切换密码登录 → 关闭恢复主界面。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_LOGIN")) {
+        FoxVision w;
+        w.show();
+        const QString dir = QCoreApplication::applicationDirPath();
+        QTimer::singleShot(400, [&w]() {
+            if (auto *badge = w.findChild<SideUserBadge *>())
+                badge->click();       // 真实入口：头像点击打开登录层
+        });
+        QTimer::singleShot(1000, [&w, dir]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_login_code.png")));
+        });
+        QTimer::singleShot(1100, [&w]() {
+            if (auto *entry = w.findChild<LoginIconButton *>())
+                entry->click();       // 底部「密码登录」图标入口
+        });
+        QTimer::singleShot(1600, [&w, dir]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_login_password.png")));
+        });
+        QTimer::singleShot(1700, [&w]() {
+            if (auto *overlay = w.findChild<LoginOverlay *>())
+                overlay->closePanel();
+        });
+        QTimer::singleShot(2300, [&w, dir]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_login_closed.png")));
+        });
+        QTimer::singleShot(2600, &a, &QCoreApplication::quit);
+        return a.exec();
+    }
+
+    // 表单交互冒烟：验证空提交错误提示、邮箱格式校验、获取验证码倒计时与防重复点击。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_LOGIN_FORM")) {
+        FoxVision w;
+        w.show();
+        const QString dir = QCoreApplication::applicationDirPath();
+        QTimer::singleShot(300, [&w]() {
+            if (auto *badge = w.findChild<SideUserBadge *>())
+                badge->click();
+        });
+        QTimer::singleShot(900, [&w]() {
+            if (auto *submit = w.findChild<QAbstractButton *>(QStringLiteral("loginCodeSubmit")))
+                submit->click();        // 空输入提交 → 内联错误提示
+        });
+        QTimer::singleShot(1200, [&w, dir]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_login_error.png")));
+        });
+        QTimer::singleShot(1300, [&w]() {
+            if (auto *email = w.findChild<LoginField *>(QStringLiteral("loginEmail")))
+                email->setText(QStringLiteral("test@example.com"));
+            if (auto *code = w.findChild<LoginField *>(QStringLiteral("loginCode"))) {
+                if (auto *action = code->actionButton())
+                    action->click();    // 获取验证码 → 60s 倒计时并禁用
+            }
+        });
+        QTimer::singleShot(1700, [&w, dir]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_login_countdown.png")));
+        });
+        QTimer::singleShot(2000, &a, &QCoreApplication::quit);
         return a.exec();
     }
 
