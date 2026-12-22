@@ -1,23 +1,25 @@
 #pragma once
+#include <memory>
 #include <string>
 #include <cstddef> 
 #include <boost/date_time/posix_time/posix_time.hpp>
 #include <odb/nullable.hxx>
 #include <odb/core.hxx>
 
-namespace FoxVision{
+namespace FoxVisionData{
 #pragma db object table("SessionMetaTable")
     class SessionInfo{
     public:
+        using Ptr = std::shared_ptr<SessionInfo>;
         SessionInfo();
         SessionInfo(
-            unsigned long long id,
             std::string sessionid,
             odb::nullable<std::string> userid
         );
         void SetSessionId(const std::string& sessionid);
         void SetUserId(const odb::nullable<std::string>& userid);
         unsigned long long GetId() const;
+        void SetId(unsigned long long id);
         const std::string& GetSessionId() const;
         const odb::nullable<std::string>& GetUserId() const;
     private:
@@ -34,7 +36,14 @@ namespace FoxVision{
 #pragma db object table("FileMetaTable")
     class FileInfo{
     public:
+        using Ptr = std::shared_ptr<FileInfo>;
         FileInfo();
+        FileInfo(std::string fileid,
+            std::string uploaduid,
+            std::string path,
+            unsigned int size,
+            std::string mime
+        );
         FileInfo(unsigned long long id,
             std::string fileid,
             std::string uploaduid,

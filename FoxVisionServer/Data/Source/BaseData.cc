@@ -2,26 +2,36 @@
 
 #include <utility>
 
-namespace FoxVision{
+namespace FoxVisionData{
     //SessionInfo###########################################################################
     SessionInfo::SessionInfo() = default;
     SessionInfo::SessionInfo(
-        unsigned long long id,
         std::string sessionid,
         odb::nullable<std::string> userid
-    ): _Id(id)
-     , _SessionId(std::move(sessionid))
-     , _UserId(std::move(userid)){}
+    ):_SessionId(std::move(sessionid))
+     ,_UserId(std::move(userid)){}
 
     void SessionInfo::SetSessionId(const std::string& sessionid){ _SessionId = sessionid; }
     void SessionInfo::SetUserId(const odb::nullable<std::string>& userid){ _UserId = userid; }
     unsigned long long SessionInfo::GetId() const{ return _Id; }
+    void SessionInfo::SetId(unsigned long long id){ _Id = id; }
     const std::string& SessionInfo::GetSessionId() const{ return _SessionId; }
     const odb::nullable<std::string>& SessionInfo::GetUserId() const{ return _UserId; }
     //SessionInfo End###########################################################################
 
     //FileInfo###########################################################################
     FileInfo::FileInfo() = default;
+    FileInfo::FileInfo(std::string fileid,
+        std::string uploaduid,
+        std::string path,
+        unsigned int size,
+        std::string mime
+    ): FileInfo(0,
+        std::move(fileid),
+        std::move(uploaduid),
+        std::move(path),
+        size,
+        std::move(mime)){}
     FileInfo::FileInfo(unsigned long long id,
         std::string fileid,
         std::string uploaduid,

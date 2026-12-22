@@ -4,6 +4,12 @@
 #include "../Include/Log.h"
 #include "../Include/FastDFS.h"
 namespace MicroSeedFastDFS{
+    //FastDFS初始化失败时tracker服务器列表是空的,
+    //这种状态下tracker_get_connection会解引用空指针,直接让整个进程崩溃,
+    //所以每个需要网络的方法先确认一次初始化结果
+    static bool IsTrackerReady(){
+        return g_tracker_group.server_count > 0;
+    }
     void FastDFSClient::Init(const FastDFSSetting& settings){
         g_log_context.log_level = LOG_ERR;
         log_init();
@@ -19,6 +25,10 @@ namespace MicroSeedFastDFS{
     }
     void FastDFSClient::Destroy(){ fdfs_client_destroy(); }
     std::optional<std::string> FastDFSClient::UploadFromBuff(const std::string& buff){
+        if(IsTrackerReady() == false){
+            ERR("FastDFS客户端未初始化,tracker地址不可用!");
+            return std::optional<std::string>();
+        }
         auto TrackerServer = tracker_get_connection();
         if(TrackerServer == nullptr){
             ERR("获取Tracker服务器连接句柄失败!");
@@ -38,6 +48,10 @@ namespace MicroSeedFastDFS{
         return std::string(FileId);
     }
     std::optional<std::string> FastDFSClient::UploadFromFile(const std::string& path){
+        if(IsTrackerReady() == false){
+            ERR("FastDFS客户端未初始化,tracker地址不可用!");
+            return std::optional<std::string>();
+        }
         auto TrackerServer = tracker_get_connection();
         if(TrackerServer == nullptr){
             ERR("获取Tracker服务器连接句柄失败!");
@@ -57,6 +71,10 @@ namespace MicroSeedFastDFS{
         return std::string(FileId);
     }
     bool FastDFSClient::DownloadToBuff(const std::string& fileid, std::string& buff) {
+        if(IsTrackerReady() == false){
+            ERR("FastDFS客户端未初始化,tracker地址不可用!");
+            return false;
+        }
         auto TrackerServer = tracker_get_connection();
         if(TrackerServer == nullptr){
             ERR("获取Tracker服务器连接句柄失败!");
@@ -79,6 +97,10 @@ namespace MicroSeedFastDFS{
         return true;
     }
     bool FastDFSClient::DownloadToFile(const std::string& fileid, const std::string& path){
+        if(IsTrackerReady() == false){
+            ERR("FastDFS客户端未初始化,tracker地址不可用!");
+            return false;
+        }
         auto TrackerServer = tracker_get_connection();
         if(TrackerServer == nullptr){
             ERR("获取Tracker服务器连接句柄失败!");
@@ -98,6 +120,10 @@ namespace MicroSeedFastDFS{
         return true;
     }
     bool FastDFSClient::Remove(const std::string& fileid){
+        if(IsTrackerReady() == false){
+            ERR("FastDFS客户端未初始化,tracker地址不可用!");
+            return false;
+        }
         auto TrackerServer = tracker_get_connection();
         if(TrackerServer == nullptr){
             ERR("获取Tracker服务器连接句柄失败!");

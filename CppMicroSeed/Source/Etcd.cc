@@ -26,17 +26,13 @@ namespace MicroSeedEtcd{
         _AddressofThisPosition(address){
         }
     bool EtcdServiceProvider::Register(){
-        //std::cout<<"#####段错误在这里？#####"<<std::endl;
         etcd::Client client(_ServiceRegisterCenter);
         WaitingConnection(client);
         auto response = client.leasegrant(3).get();
         if(response.is_ok() == false){
-            //std::cout<<"#####段错误在这里？-J#####"<<std::endl;
             ERR("获取租约失败!{}",response.error_message());
-            //std::cout<<"#####段错误在这里？-R#####"<<std::endl;
             return false;
         }
-        //std::cout<<"#####段错误在这里？#####"<<std::endl;
         auto leaseid = response.value().lease();
         std::string key = MakeKey(_ServiceofThisPosition);
         auto ret = client.put(key,_AddressofThisPosition,leaseid).get();

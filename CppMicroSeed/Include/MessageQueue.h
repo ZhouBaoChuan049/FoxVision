@@ -14,7 +14,7 @@
 #include <unordered_map>
 #include "Log.h"
 namespace MicroSeedMessageQueue{
-    const std::string DLX_PERFIX = "dlx_";
+    const std::string DLX_PERFIX = "Dlx";
     const std::string EXCHANGETYPE_DIRECT  = "direct" ;
     const std::string EXCHANGETYPE_FANOUT  = "fanout" ;
     const std::string EXCHANGETYPE_TOPIC   = "topic"  ;
@@ -50,6 +50,7 @@ namespace MicroSeedMessageQueue{
         );
         void Declare(const DeclareSetting& setting);
         void consume(const std::string& queue, const MessageCallBack& callback);
+        bool RemoveQueue(const std::string& queue);
         void Wait();
 
     private:
@@ -59,6 +60,7 @@ namespace MicroSeedMessageQueue{
         std::mutex _DeclaredMutex ;
         std::mutex _Mutex ;
         std::condition_variable _Cv ;
+        bool _Done = false ;//当前等待的声明/订阅操作是否已经出结果
         
         struct ev_loop* _EvLoop ;
         struct ev_async _EvAsync ;
@@ -71,6 +73,7 @@ namespace MicroSeedMessageQueue{
     };
     class Publisher{
     public:
+        using Ptr = std::shared_ptr<Publisher>;
         Publisher(MessageQueueClient::MQPtr client, 
             DeclareSetting setting);
         bool publish(std::string messagebody);
@@ -80,6 +83,7 @@ namespace MicroSeedMessageQueue{
     };
     class Subscriber{
     public: 
+        using Ptr = std::shared_ptr<Subscriber>;
         Subscriber(MessageQueueClient::MQPtr client, 
             DeclareSetting setting);
         void subscribe(MessageCallBack&& callback);

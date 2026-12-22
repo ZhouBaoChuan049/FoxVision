@@ -1,0 +1,11 @@
+syntax = "proto3" ;
+package APIMessage ;
+option cc_generic_services = true;
+
+message DeleteCacheMsg {
+    repeated string Keys = 1;
+}
+ 
+message DeleteFileMsg {
+    repeated string FileIds = 1;
+}

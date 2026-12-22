@@ -27,7 +27,7 @@ maxmemory 1gb
 
 - 过期时间：120~180min
 - 缓存类型：hash
-- key：`session_SESSION_ID`
+- key：`FoxVisionSession_SESSION_ID`
 - 字段：
   - 会话ID
   - 用户ID：该字段是否存在，用于判断会话是否是临时会话
