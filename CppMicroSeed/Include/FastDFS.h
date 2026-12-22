@@ -1,13 +1,26 @@
 #pragma once
+//fastcommon/common_define.h 里有 #define byte signed char,
+//会污染标准库里的 std::byte 等符号,导致 cstddef/functional/fmt/amqpcpp 全部编译失败.
+//处理办法:先让标准库头文件包含并解析完,再包含 fastdfs 相关头,最后取消这个宏.
+#include <cstddef>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
-#include <optional>
 extern "C" {
     #include <fastdfs/fdfs_client.h>
     #include <fastcommon/logger.h>
 }
+#undef byte
+//common_define.h 还定义了 likely/unlikely 宏,会破坏 boost::date_time 里的同名函数
+#ifdef likely
+#undef likely
+#endif
+#ifdef unlikely
+#undef unlikely
+#endif
 namespace MicroSeedFastDFS{
     struct FastDFSSetting{
         std::vector<std::string> TrackerServers;

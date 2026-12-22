@@ -4,7 +4,7 @@ namespace FileService{
     ServiceData::ServiceData(
         MicroSeedODB::MysqlSettings& Mysqlsettings,
         MicroSeedRedispp::RedisSettings& Redissettings,
-        MicroSeedMessageQueue::MessageQueueClient& MqClient){
+        const MicroSeedMessageQueue::MessageQueueClient::MQPtr& MqClient){
             _MysqlHandle = MicroSeedODB::ODBFactory::CreateOdbMysqlObject(Mysqlsettings);
             _RedisHandle = MicroSeedRedispp::RedisFactory::create(Redissettings);
             _CacheSync   = FoxVisionData::RemoveCacheFactory::Create(_RedisHandle,MqClient);
@@ -16,9 +16,9 @@ namespace FileService{
             FoxVisionData::SessionData SessionHandle(MysqlTx,RedisTx,_CacheSync);
             FoxVisionData::SessionInfo::Ptr session = SessionHandle.SelectBySid(sessionid);
             MysqlTx.commit();
-            if(!session){
-                INF("获取会话{}的用户名称成功",sessionid);
-                return session->GetUserId();
+            if(session){
+                if(session->GetUserId())
+                    return session->GetUserId().get();
             }
         }catch(std::exception& e){
             ERR("获取会话{}的用户名称失败:{}",sessionid,e.what());
@@ -55,8 +55,7 @@ namespace FileService{
             FoxVisionData::FileData FileHandle(MysqlTx);
             FoxVisionData::FileInfo::Ptr file = FileHandle.SelectById(fileid);
             MysqlTx.commit();
-            if(!file){
-                INFO("获取文件元信息成功");
+            if(file){
                 return file;
             }
         }catch(std::exception& e){

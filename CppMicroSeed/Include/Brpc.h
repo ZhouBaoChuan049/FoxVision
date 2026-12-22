@@ -10,6 +10,14 @@
 #include <vector>
 #include <memory>
 #include <functional>
+//butil/macros.h 里把 likely/unlikely 定义成了宏,
+//会和 boost::date_time 里的同名函数冲突,brpc 头解析完之后立即取消
+#ifdef likely
+#undef likely
+#endif
+#ifdef unlikely
+#undef unlikely
+#endif
 namespace MicroSeedBrpc
 {
     using ChannelPtr = std::shared_ptr<brpc::Channel> ; 

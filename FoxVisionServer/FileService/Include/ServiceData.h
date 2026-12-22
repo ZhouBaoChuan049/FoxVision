@@ -9,7 +9,7 @@ namespace FileService{
             ServiceData(
                 MicroSeedODB::MysqlSettings& Mysqlsettings,
                 MicroSeedRedispp::RedisSettings& Redissettings,
-                MicroSeedMessageQueue::MessageQueueClient& MqClient
+                const MicroSeedMessageQueue::MessageQueueClient::MQPtr& MqClient
             );
             std::optional<std::string> GetSessionUser(const std::string& sessionid);
             bool NewFileMeta(FoxVisionData::FileInfo& fileinfo);
