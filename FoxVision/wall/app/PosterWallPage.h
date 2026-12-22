@@ -22,6 +22,12 @@ public:
     explicit PosterWallPage(QWidget *parent = nullptr);
     ~PosterWallPage() override;
 
+    // 只读访问相机：主窗口用它把「真实平移」接到工具栏漂移上，
+    // 不改变相机由 PosterWallView 唯一持有的架构。
+    WallCameraController *camera() const { return m_camera; }
+    // 只读访问场景：主窗口把工具栏通道位置转发给场景，让卡片避开它。
+    PosterWallScene *wallScene() const { return m_scene; }
+
 public slots:
     void resetView();
     void toggleEditMode();
@@ -29,6 +35,7 @@ public slots:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
 

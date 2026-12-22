@@ -111,51 +111,85 @@ QVector<WallLayoutEngine::Tile> WallLayoutEngine::buildMasonry(int count, const 
 
 namespace {
 
-// src/components/wall/blockTemplates.ts + bravaisConstants.ts：
-// 12x8 块、128 格、8 缝隙、每块 12 个模板 slot。
+// ---------------------------------------------------------------------------
+// 巨大海报墙（giant wall）布局，几何参数与块模板照搬参考项目
+// folia-major/src/components/wall/{layout.ts,blockTemplates.ts}：
+//   CELL_SIZE=128, GAP=8, pitch=136, BLOCK_COLS=12, BLOCK_ROWS=8,
+//   SLOTS_PER_BLOCK=12, 4 个模板 x 4 种镜像，块坐标哈希选模板。
+//
+// 一个「巨大海报墙」= 一个 12x8 块，内部 12 张卡片；画布由无数面这样的墙
+// 平铺组成，墙与墙之间留固定间隙。卡片用 slot 的 cols/rows 决定宽高，
+// 因此不必是正方形：最小 2x2、常见 3x2/4x3/6x4，长宽比温和（横幅块仅少数），
+// 不会出现又细又长或过小的卡片。
+// ---------------------------------------------------------------------------
 constexpr qreal kCellSize = 128.0;
-constexpr qreal kGap = 8.0;
-constexpr qreal kPitch = kCellSize + kGap;
-constexpr int kBlockCols = 12;
-constexpr int kBlockRows = 8;
-constexpr int kSlotsPerBlock = 12;
-constexpr int kFieldColumns = 8;
+constexpr qreal kGap      = 8.0;
+constexpr qreal kPitch    = kCellSize + kGap;   // 136
 
-// 参考 参考卡片设计：小卡保持可辨认，大卡可以占到半屏以上。
-// 这里的尺寸是世界单位；初始相机 zoom≈0.76，屏幕尺寸约为 0.76 倍。
-constexpr qreal kMinCardSide = 280.0;
-constexpr qreal kMaxCardWidth = 1200.0;
-constexpr qreal kMaxCardHeight = 900.0;
+constexpr int kBlockCols      = 12;
+constexpr int kBlockRows      = 8;
+constexpr int kSlotsPerBlock  = 12;
+constexpr int kFieldColumns   = 8;   // 一个周期内的墙列数
+constexpr int kFieldRows      = 8;   // 一个周期内的墙行数
 
-// 列与行分别按稳定哈希放大：列 pitch 决定卡片宽度，行 pitch 决定卡片高度。
-// 两者独立，才会出现横向大卡、纵向大卡、紧凑小卡的层次；
-// 同时块边界仍严格对齐成格，不会产生重叠或错缝。固定哈希保证重启后布局稳定。
-constexpr qreal kAxisScaleMin = 1.05;
-constexpr qreal kAxisScaleSpan = 0.48;
+// 巨大海报墙固定尺寸：不随窗口变大而变大，也不随窗口变小而变小。
+constexpr qreal kWallWidth  = kBlockCols * kPitch;   // 1632
+constexpr qreal kWallHeight = kBlockRows * kPitch;   // 1088
+constexpr qreal kWallGap    = 58.0;                  // 墙间隙（设计图标注）
+
+// 工具栏是画布里的一列：每 2 面墙之后那条间隙扩成通道，通道比工具栏宽，
+// 工具栏居中，左右各留一段空隙（参考标注「工具栏左右到卡片有一定的空隙」）。
+constexpr qreal kToolbarSpan  = 160.0;
+constexpr qreal kChannelSpan  = 240.0;
+constexpr qreal kChannelInset = (kChannelSpan - kToolbarSpan) / 2.0;   // 40
+
+// 大单元 = 2 面墙 + 1 条普通间隙 + 1 条工具栏通道 = 3562；4 个单元 = 周期宽。
+// 通道间距恰为周期宽的 1/4，因此相机回卷前后工具栏落在同一条通道上。
+constexpr qreal kUnitSpan       = 2 * kWallWidth + kWallGap + kChannelSpan;
+constexpr int   kUnitsPerPeriod = 4;
+constexpr qreal kRowStride      = kWallHeight + kWallGap;   // 1146
 
 struct BlockSlot
 {
     int x = 0;
     int y = 0;
-    int cols = 1;
-    int rows = 1;
+    int cols = 2;
+    int rows = 2;
 };
 
 using BlockTemplate = std::array<BlockSlot, kSlotsPerBlock>;
 
+// folia-major blockTemplates.ts 的 4 个模板，每个恰好铺满 12x8 块、无空洞无重叠。
 const BlockTemplate kTemplates[4] = {
-    BlockTemplate{{ {0,0,3,2}, {3,0,6,4}, {9,0,3,2}, {0,2,3,2},
-                    {9,2,3,4}, {0,4,4,4}, {4,4,2,2}, {6,4,3,2},
-                    {4,6,2,2}, {6,6,2,2}, {8,6,2,2}, {10,6,2,2} }},
-    BlockTemplate{{ {0,0,2,3}, {2,0,2,3}, {4,0,2,3}, {6,0,6,4},
-                    {0,3,6,2}, {6,4,2,4}, {8,4,2,4}, {10,4,2,2},
-                    {0,5,2,3}, {2,5,2,3}, {4,5,2,3}, {10,6,2,2} }},
-    BlockTemplate{{ {0,0,6,4}, {6,0,6,3}, {6,3,4,3}, {10,3,2,2},
-                    {0,4,4,2}, {4,4,2,2}, {10,5,2,3}, {0,6,2,2},
-                    {2,6,2,2}, {4,6,2,2}, {6,6,2,2}, {8,6,2,2} }},
-    BlockTemplate{{ {0,0,2,2}, {2,0,2,2}, {4,0,4,3}, {8,0,2,4},
-                    {10,0,2,4}, {0,2,2,3}, {2,2,2,2}, {4,3,4,3},
-                    {2,4,2,2}, {8,4,4,4}, {0,5,2,3}, {2,6,6,2} }}
+    // 变体 0
+    BlockTemplate{{
+        { 0, 0, 3, 2 }, { 3, 0, 6, 4 }, { 9, 0, 3, 2 },
+        { 0, 2, 3, 2 }, { 9, 2, 3, 4 }, { 0, 4, 4, 4 },
+        { 4, 4, 2, 2 }, { 6, 4, 3, 2 }, { 4, 6, 2, 2 },
+        { 6, 6, 2, 2 }, { 8, 6, 2, 2 }, { 10, 6, 2, 2 },
+    }},
+    // 变体 1（按「长宽比不能太大」把 6x2 横幅拆成 4x2 + 2x2，
+    //        并合并右下两颗 2x2 为 2x4，仍恰好 12 张且铺满 12x8）
+    BlockTemplate{{
+        { 0, 0, 2, 3 }, { 2, 0, 2, 3 }, { 4, 0, 2, 3 },
+        { 6, 0, 6, 4 }, { 0, 3, 4, 2 }, { 4, 3, 2, 2 },
+        { 6, 4, 2, 4 }, { 8, 4, 2, 4 }, { 10, 4, 2, 4 },
+        { 0, 5, 2, 3 }, { 2, 5, 2, 3 }, { 4, 5, 2, 3 },
+    }},
+    // 变体 2
+    BlockTemplate{{
+        { 0, 0, 6, 4 }, { 6, 0, 6, 3 }, { 6, 3, 4, 3 },
+        { 10, 3, 2, 2 }, { 0, 4, 4, 2 }, { 4, 4, 2, 2 },
+        { 10, 5, 2, 3 }, { 0, 6, 2, 2 }, { 2, 6, 2, 2 },
+        { 4, 6, 2, 2 }, { 6, 6, 2, 2 }, { 8, 6, 2, 2 },
+    }},
+    // 变体 3（同样把 6x2 横幅拆开，并合并左上两颗 2x2 为 4x2）
+    BlockTemplate{{
+        { 0, 0, 4, 2 }, { 4, 0, 4, 3 }, { 8, 0, 2, 4 },
+        { 10, 0, 2, 4 }, { 0, 2, 2, 3 }, { 2, 2, 2, 2 },
+        { 4, 3, 4, 3 }, { 2, 4, 2, 2 }, { 8, 4, 4, 4 },
+        { 0, 5, 2, 3 }, { 2, 6, 4, 2 }, { 6, 6, 2, 2 },
+    }},
 };
 
 BlockSlot flipX(BlockSlot slot)
@@ -179,44 +213,80 @@ quint32 mixBlockCoords(int column, int row)
     return value;
 }
 
-// 基础混合：同一个 index 每次启动得到同一个值，布局可复现且可保存。
-quint32 mixAxisIndex(int index, quint32 salt)
+// 模板按 (column + row*2) 线性轮换保证相邻块不重样，镜像由哈希决定打散周期感。
+BlockTemplate orientedTemplate(int column, int row)
 {
-    quint32 v = quint32(index) ^ salt;
-    v ^= v >> 16;
-    v *= 0x7feb352du;
-    v ^= v >> 15;
-    v *= 0x846ca68bu;
-    v ^= v >> 16;
-    return v;
+    BlockTemplate out = kTemplates[((column + row * 2) % 4 + 4) % 4];
+    const int reflection = int(mixBlockCoords(column, row) % 4);
+    if (reflection & 1)
+        for (BlockSlot &s : out)
+            s = flipX(s);
+    if (reflection & 2)
+        for (BlockSlot &s : out)
+            s = flipY(s);
+    return out;
 }
 
-qreal axisScale(int index, quint32 salt)
+CardShape shapeForSlot(const BlockSlot &s)
 {
-    const quint32 h = mixAxisIndex(index, salt);
-    const qreal ratio = qreal(h % 1000) / 1000.0;
-    return kAxisScaleMin + kAxisScaleSpan * ratio;
-}
-
-// 模板里最小 slot 是 2x2，最大宽度 6 格、最大高度 4 格。
-// 钳位保证任何 slot 都不会小于 kMinCardSide，也不会超过最大宽/高。
-qreal columnPitch(int column)
-{
-    qreal pitch = kPitch * axisScale(column, 0x1b873593u);
-    pitch = qMax(pitch, (kMinCardSide + kGap) / 2.0);
-    pitch = qMin(pitch, (kMaxCardWidth + kGap) / 6.0);
-    return pitch;
-}
-
-qreal rowPitch(int row)
-{
-    qreal pitch = kPitch * axisScale(row, 0xcc9e2d51u);
-    pitch = qMax(pitch, (kMinCardSide + kGap) / 2.0);
-    pitch = qMin(pitch, (kMaxCardHeight + kGap) / 4.0);
-    return pitch;
+    const qreal aspect = qreal(s.cols) / qMax(1, s.rows);
+    if (aspect > 1.15)
+        return CardShape::Wide;
+    if (aspect < 0.72)
+        return CardShape::Tall;
+    if (qAbs(aspect - 1.0) < 0.18)
+        return CardShape::Square;
+    return CardShape::Portrait;
 }
 
 } // namespace
+
+QSizeF WallLayoutEngine::bravaisFieldSize()
+{
+    return QSizeF(kUnitsPerPeriod * kUnitSpan,
+                  kFieldRows * kRowStride);
+}
+
+QSizeF WallLayoutEngine::wallSize()
+{
+    return QSizeF(kWallWidth, kWallHeight);
+}
+
+qreal WallLayoutEngine::wallGap()
+{
+    return kWallGap;
+}
+
+qreal WallLayoutEngine::channelSpacing()
+{
+    return kUnitSpan;
+}
+
+qreal WallLayoutEngine::channelWidth()
+{
+    return kChannelSpan;
+}
+
+qreal WallLayoutEngine::toolbarWidth()
+{
+    return kToolbarSpan;
+}
+
+qreal WallLayoutEngine::channelInset()
+{
+    return kChannelInset;
+}
+
+qreal WallLayoutEngine::firstChannelX()
+{
+    return 2 * kWallWidth + kWallGap;
+}
+
+qreal WallLayoutEngine::channelNear(qreal worldX)
+{
+    const qreal spacing = channelSpacing();
+    return firstChannelX() + qRound((worldX - firstChannelX()) / spacing) * spacing;
+}
 
 QVector<WallLayoutEngine::Tile> WallLayoutEngine::buildBravais(int count)
 {
@@ -224,67 +294,31 @@ QVector<WallLayoutEngine::Tile> WallLayoutEngine::buildBravais(int count)
     if (count <= 0)
         return tiles;
 
-    const int blockCount = (count + kSlotsPerBlock - 1) / kSlotsPerBlock;
-    const int rowCount = qMax(1, (blockCount + kFieldColumns - 1) / kFieldColumns);
-
-    // 每列/行的 pitch 与原点预计算一次：块边界严格对齐，块间只隔一道 GAP，
-    // 因此不同尺度的块相邻时也不会重叠。8 列之后形状会按哈希继续变化。
-    QVector<qreal> colPitch(kFieldColumns);
-    QVector<qreal> colOrigin(kFieldColumns + 1, 0.0);
-    for (int c = 0; c < kFieldColumns; ++c) {
-        colPitch[c] = columnPitch(c);
-        colOrigin[c + 1] = colOrigin[c] + kBlockCols * colPitch[c];
-    }
-
-    QVector<qreal> rowPitches(rowCount);
-    QVector<qreal> rowOrigin(rowCount + 1, 0.0);
-    for (int r = 0; r < rowCount; ++r) {
-        rowPitches[r] = rowPitch(r);
-        rowOrigin[r + 1] = rowOrigin[r] + kBlockRows * rowPitches[r];
-    }
-
+    // 一面巨大海报墙 = 12 张卡片；8x8 面墙 = 64*12 = 768，正好铺满一个周期，
+    // 包围盒是完整矩形，平铺副本不会出现周期性空白带。
+    const int wallCount = (count + kSlotsPerBlock - 1) / kSlotsPerBlock;
     tiles.reserve(count);
-    for (int block = 0; block < blockCount; ++block) {
-        const int column = block % kFieldColumns;
-        const int row = block / kFieldColumns;
-        const int templateIndex = ((column + row * 2) % 4 + 4) % 4;
-        const int reflection = int(mixBlockCoords(column, row) % 4);
-        const BlockTemplate &shape = kTemplates[templateIndex];
 
-        const qreal px = colPitch[column];
-        const qreal py = rowPitches[row];
-        const qreal ox = colOrigin[column];
-        const qreal oy = rowOrigin[row];
+    for (int wall = 0; wall < wallCount; ++wall) {
+        const int column = wall % kFieldColumns;
+        const int row    = wall / kFieldColumns;
 
+        const int unit   = column / 2;
+        const int inUnit = column % 2;
+        const qreal ox = unit * kUnitSpan + inUnit * (kWallWidth + kWallGap);
+        const qreal oy = row * kRowStride;
+
+        const BlockTemplate shape = orientedTemplate(column, row);
         for (int slot = 0; slot < kSlotsPerBlock && tiles.size() < count; ++slot) {
-            BlockSlot cell = shape.at(slot);
-            if (reflection & 1)
-                cell = flipX(cell);
-            if (reflection & 2)
-                cell = flipY(cell);
-
+            const BlockSlot &cell = shape.at(slot);
             Tile tile;
-            tile.topLeft = QPointF(ox + cell.x * px, oy + cell.y * py);
-            tile.size = QSizeF(cell.cols * px - kGap, cell.rows * py - kGap);
-            if (cell.cols > cell.rows)
-                tile.shape = CardShape::Wide;
-            else if (cell.rows > cell.cols)
-                tile.shape = CardShape::Portrait;
-            else
-                tile.shape = CardShape::Square;
+            tile.topLeft = QPointF(ox + cell.x * kPitch, oy + cell.y * kPitch);
+            // cols/rows 决定宽高：矩形而非强制正方形，长宽比温和、尺寸适中。
+            tile.size  = QSizeF(cell.cols * kPitch - kGap,
+                                cell.rows * kPitch - kGap);
+            tile.shape = shapeForSlot(cell);
             tiles.push_back(tile);
         }
-    }
-
-    // 把整面墙居中到世界原点，初始相机 (0,0) 就能看到中间块。
-    QRectF bounds;
-    for (const Tile &tile : std::as_const(tiles))
-        bounds = bounds.isNull() ? QRectF(tile.topLeft, tile.size)
-                                 : bounds.united(QRectF(tile.topLeft, tile.size));
-    if (!bounds.isNull()) {
-        const QPointF shift = -bounds.center();
-        for (Tile &tile : tiles)
-            tile.topLeft += shift;
     }
 
     return tiles;

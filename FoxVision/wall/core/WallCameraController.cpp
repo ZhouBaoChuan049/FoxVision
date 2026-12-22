@@ -3,6 +3,7 @@
 #include <QGraphicsView>
 #include <QVariantAnimation>
 #include <QtMath>
+#include <cmath>
 
 namespace wall {
 
@@ -86,7 +87,7 @@ void WallCameraController::panByPixels(const QPointF &delta)
         return;
     const qreal z = qMax(0.01, zoom());
     translateContent(delta / z);   // content follows the cursor
-    enforceBounds();
+    wrapToPeriod();
     notifyChanged();
 }
 
@@ -94,7 +95,7 @@ void WallCameraController::setCenter(const QPointF &sceneCenter)
 {
     const QPointF delta = center() - sceneCenter;
     translateContent(delta);
-    enforceBounds();
+    wrapToPeriod();
     notifyChanged();
 }
 
@@ -141,7 +142,7 @@ void WallCameraController::zoomAt(qreal factor, const QPointF &viewportAnchor)
         return;
 
     setZoomKeepAnchor(target, viewportAnchor);
-    enforceBounds();
+    wrapToPeriod();
     notifyChanged();
 }
 
@@ -170,7 +171,7 @@ void WallCameraController::animateZoomTo(qreal targetZoom, const QPointF &viewpo
         if (qAbs(wanted - zoom()) < 1e-5)
             return;
         setZoomKeepAnchor(wanted, viewportAnchor);
-        enforceBounds();
+        wrapToPeriod();
         notifyChanged();
     });
 
@@ -217,7 +218,7 @@ void WallCameraController::animateViewTo(const QPointF &sceneCenter, qreal targe
 
         setZoomKeepAnchor(z, viewportCenterPx());
         translateContent(center() - target);
-        enforceBounds();
+        wrapToPeriod();
         notifyChanged();
     });
 
@@ -300,22 +301,40 @@ void WallCameraController::onGlideTick()
 void WallCameraController::setSceneBounds(const QRectF &bounds)
 {
     m_bounds = bounds;
-    enforceBounds();
+    wrapToPeriod();
     notifyChanged();
 }
 
-void WallCameraController::enforceBounds()
+void WallCameraController::setPeriod(const QSizeF &period, const QPointF &origin)
 {
-    if (m_bounds.isNull() || m_bounds.isEmpty() || !m_view)
+    m_period = period;
+    m_periodOrigin = origin;
+    wrapToPeriod();
+    notifyChanged();
+}
+
+// 相机中心按平铺周期取模回卷，而不是被钳制在边界上。
+// translateContent(d) 会让 center() 变为 center() - d，所以要把中心
+// 拉回 [origin, origin+period) 时平移 k*period 即可。
+// 场景按同一周期平铺了完全相同的副本，平移整数个周期后画面逐像素一致，
+// 因此用户不会察觉到这次跳变，可以一直往任意方向翻阅下去。
+void WallCameraController::wrapToPeriod()
+{
+    if (!m_view || m_period.isEmpty())
+        return;
+    const qreal pw = m_period.width();
+    const qreal ph = m_period.height();
+    if (pw <= 1.0 || ph <= 1.0)
         return;
 
     const QPointF c = center();
-    const qreal x = qBound(m_bounds.left(), c.x(), m_bounds.right());
-    const qreal y = qBound(m_bounds.top(), c.y(), m_bounds.bottom());
-    if (qFuzzyCompare(x, c.x()) && qFuzzyCompare(y, c.y()))
+    const qreal kx = std::floor((c.x() - m_periodOrigin.x()) / pw);
+    const qreal ky = std::floor((c.y() - m_periodOrigin.y()) / ph);
+    if (qFuzzyIsNull(kx) && qFuzzyIsNull(ky))
         return;
 
-    translateContent(c - QPointF(x, y));
+    translateContent(QPointF(kx * pw, ky * ph));
+    emit wrapped();
 }
 
 void WallCameraController::notifyChanged()

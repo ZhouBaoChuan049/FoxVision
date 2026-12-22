@@ -3,10 +3,16 @@
 
 #include <QWidget>
 #include <QPixmap>
+#include <QPointF>
+#include <QSize>
 
 class QButtonGroup;
 class SideUserBadge;
 class SideToolButton;
+
+namespace wall {
+class WallCameraController;
+}
 
 // 左侧工具栏几何指标（Qt 逻辑像素，系统 DPI 缩放由 Qt 自动处理）
 // 数值保持与空白容器阶段一致：本阶段只加组件，不改几何。
@@ -16,7 +22,11 @@ namespace SideToolbarMetrics {
     constexpr int Top        = 0;   // 纵向铺满，从内容区顶部开始
 }
 
-// 左侧纵向导航栏：覆盖式 Overlay，作为主内容区的子控件存在。
+// 左侧纵向导航栏：视觉上把无限画布分成左右两半的一道竖直「界标」。
+// - 物理上仍是 contentWidget 的 Overlay 子控件（避免把 UI 重写成 QGraphicsItem），
+//   但位置不再由屏幕空间的弹性动画决定，而是绑定画布相机的横向世界坐标：
+//   横向翻阅时与画布 1:1 同步移动，纵向翻阅时纵向锚定在屏幕上不动。
+//   左右两半本就是同一块连续画布，因此上下移动时两侧内容始终同步。
 // - 不加入 contentLayout，因此不挤压无限画布海报墙，也不改动任何背景设计。
 // - 深灰横向渐变 + 极轻颗粒底纹；组件自上而下：星形按钮、三个竖排文字导航、
 //   Creator 探索按钮、用户信息、搜索/设置与布局/更多功能按钮。
@@ -39,6 +49,17 @@ public:
     void setUserName(const QString &name);
     void setUserAvatar(const QPixmap &avatar);
 
+    // 当前相对 LeftMargin 基准的横向位移（Qt 逻辑像素），供冒烟自检读取。
+    qreal scrollDrift() const { return qreal(x() - SideToolbarMetrics::LeftMargin); }
+    // 绑定相机：通道周期与宽度由布局参数 × 当前 zoom 推导，工具栏因此
+    // 恰好占据画布预留的那一列，放大缩小时与卡片同步。
+    void setWallCamera(wall::WallCameraController *camera);
+
+private slots:
+    // 相机状态变化：由「世界通道位置 + 当前相机」反算工具栏屏幕相位，
+    // 横向 1:1 同步、纵向不动、缩放与回卷自动对齐。
+    void onCameraViewChanged();
+
 signals:
     // 底部用户头像（含用户名）被点击：主窗口据此打开登录 / 注册交互层
     void avatarClicked();
@@ -49,10 +70,20 @@ protected:
 private:
     void buildUi();
     QPixmap makeGrainTile() const;
+    // 用当前内容尺寸 + 横向世界坐标重设几何；几何没变时不触发多余重绘。
+    void applyGeometry(const QSize &contentSize);
+    // 工具栏作为画布里的一列，按 span 周期平铺；返回当前屏幕 x。
+    qreal toolbarScreenX(qreal contentWidth) const;
+    qreal toolbarSpan(qreal contentWidth) const;
+    qreal channelWidth() const;
 
     QButtonGroup *m_navGroup = nullptr;
     SideUserBadge *m_userBadge = nullptr;
     QPixmap m_grainTile;
+
+    QSize m_contentSize;     // 最近一次同步的内容区尺寸
+    qreal m_pannedX = 0.0;   // 画布横向世界累计平移（视口像素，带符号）
+    wall::WallCameraController *m_wallCamera = nullptr;  // 只读查询 zoom，不持有
 };
 
 #endif // SIDETOOLBAR_H

@@ -69,6 +69,14 @@ void PosterCardItem::clearCover()
     update();
 }
 
+void PosterCardItem::setTileIndex(int kx, int ky, const QPointF &offset)
+{
+    m_tileKx = kx;
+    m_tileKy = ky;
+    m_tileOffset = offset;
+    setPos(m_record.rect.topLeft() + m_tileOffset);
+}
+
 void PosterCardItem::syncFromModel()
 {
     if (!m_model)
@@ -81,7 +89,8 @@ void PosterCardItem::syncFromModel()
     if (record->rect.size() != m_record.size())
         prepareGeometryChange();
     m_record = *record;
-    setPos(m_record.rect.topLeft());
+    // 保留副本所在的周期偏移，避免模型刷新时把平铺副本拽回原周期。
+    setPos(m_record.rect.topLeft() + m_tileOffset);
     update();
 }
 

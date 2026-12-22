@@ -3,6 +3,8 @@
 #include "SideToolButton.h"
 #include "SideUserBadge.h"
 #include "ToolbarIcons.h"
+#include "core/WallCameraController.h"
+#include "core/WallLayoutEngine.h"
 
 #include <QButtonGroup>
 #include <QHBoxLayout>
@@ -11,6 +13,8 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QRandomGenerator>
+#include <QtMath>
+#include <cmath>
 
 namespace {
 
@@ -28,6 +32,17 @@ constexpr int kRowSpacing  = 12;   // 组间节奏；组内（导航列、功能
 
 // Creator 的浅青绿强调色：只在图标/文字与选中态淡色底纹上出现。
 const QColor kCreatorAccent(0x83, 0xCE, 0xBE);
+
+// --- 工具栏嵌入无限画布 ---------------------------------------------------
+// 工具栏是画布世界里的一列：屏幕 x = 基准 + 横向世界累计平移，1:1 线性同向。
+// 不再用正弦摆动（方向会反转），也不再软钳制（会卡在边缘）：
+// 用户往一个方向翻，工具栏就跟着往那个方向走，越出内容区边界后自然被裁掉。
+//
+// 布局在每个大单元末尾预留了一条比工具栏更宽的竖直通道，通道间距（世界单位）
+// 是画布平铺周期的整数分之一；换算成屏幕像素就是工具栏的平铺周期 span。
+// 工具栏宽度取「工具栏宽 × zoom」并相对通道起点内缩 channelInset()，
+// 因此它永远居中落在预留通道上，两侧各留一段空隙，
+// 附近的卡片必然是完整的正方形，不会被切断或贴住工具栏。
 
 } // namespace
 
@@ -154,13 +169,96 @@ void SideToolbarWidget::buildUi()
     root->addLayout(funcCol);
 }
 
+qreal SideToolbarWidget::toolbarSpan(qreal contentWidth) const
+{
+    Q_UNUSED(contentWidth)
+    // 屏幕周期 = 布局通道间距 × zoom；与画布平铺周期成整数倍关系，
+    // 因此相机回卷前后工具栏落在同一条通道上。
+    const qreal z = m_wallCamera ? qMax(0.01, m_wallCamera->zoom()) : 1.0;
+    return wall::WallLayoutEngine::channelSpacing() * z;
+}
+
+qreal SideToolbarWidget::channelWidth() const
+{
+    // 屏幕宽度 = 工具栏世界宽 × zoom（不是整条通道宽）：通道比工具栏宽，
+    // 两侧留出的空隙正是参考图标注的「工具栏左右到卡片有一定的空隙」。
+    const qreal z = m_wallCamera ? qMax(0.01, m_wallCamera->zoom()) : 1.0;
+    return wall::WallLayoutEngine::toolbarWidth() * z;
+}
+
+void SideToolbarWidget::setWallCamera(wall::WallCameraController *camera)
+{
+    m_wallCamera = camera;
+    if (m_wallCamera) {
+        // 只连接一次：相机每次变换都会发，工具栏据此在同一帧对齐到世界通道。
+        connect(m_wallCamera, &wall::WallCameraController::viewChanged,
+                this, &SideToolbarWidget::onCameraViewChanged, Qt::UniqueConnection);
+    }
+    onCameraViewChanged();
+}
+
+void SideToolbarWidget::onCameraViewChanged()
+{
+    if (!m_wallCamera || m_contentSize.isEmpty())
+        return;
+
+    const qreal z = qMax(0.01, m_wallCamera->zoom());
+    const qreal span = toolbarSpan(m_contentSize.width());
+    if (span <= 1.0)
+        return;
+
+    const qreal vpW = m_wallCamera->viewportSize().width();
+    const qreal centerX = m_wallCamera->center().x();
+    // 取最靠近视口中心的那条世界通道，工具栏在通道内居中（内缩 inset），
+    // 于是工具栏左右两侧与卡片之间各留一段空隙。
+    const qreal channelX = wall::WallLayoutEngine::channelNear(centerX)
+                         + wall::WallLayoutEngine::channelInset();
+    const qreal screenX = vpW / 2.0 + (channelX - centerX) * z;
+
+    // toolbarScreenX() = base + wrapToCentered(m_pannedX, span)，反解相位。
+    qreal phase = std::fmod(screenX - SideToolbarMetrics::LeftMargin + span / 2.0, span);
+    if (phase < 0.0)
+        phase += span;
+    m_pannedX = phase - span / 2.0;
+
+    applyGeometry(m_contentSize);
+}
+
+qreal SideToolbarWidget::toolbarScreenX(qreal contentWidth) const
+{
+    if (contentWidth <= 1.0)
+        return SideToolbarMetrics::LeftMargin;
+
+    const qreal span = toolbarSpan(contentWidth);
+    const qreal baseX = SideToolbarMetrics::LeftMargin;
+    // 把累计横向平移按 span 取模，且把零点移到静止基准：
+    //   m_pannedX = 0  -> x = baseX（保持原有几何）
+    //   m_pannedX > 0  -> x 线性增大（跟随画布同向），移出右边界后回卷
+    //   m_pannedX < 0  -> x 线性减小（反向同样跟手），移出左边界后回卷
+    qreal phase = std::fmod(m_pannedX + span / 2.0, span);
+    if (phase < 0.0)
+        phase += span;
+    return baseX - span / 2.0 + phase;
+}
+
 void SideToolbarWidget::syncGeometry(const QSize &contentSize)
 {
-    // 保持空白容器阶段的偏移与宽度，只同步高度。
-    setGeometry(SideToolbarMetrics::LeftMargin,
-                SideToolbarMetrics::Top,
-                SideToolbarMetrics::Width,
-                qMax(0, contentSize.height()));
+    // 窗口尺寸 / 状态变化：换基准尺寸后由相机重新对齐到世界通道，
+    // 工具栏宽度与相位都自动适配，不会突然跳位或弹回基准位置。
+    m_contentSize = contentSize;
+    onCameraViewChanged();
+    applyGeometry(contentSize);
+}
+
+void SideToolbarWidget::applyGeometry(const QSize &contentSize)
+{
+    const int w = qMax(24, qRound(channelWidth()));
+    const int h = qMax(0, contentSize.height());
+    // 不做任何钳制：越出内容区边界就由父控件自然裁掉，实现「看不到这个窗口」。
+    const QRect target(qRound(toolbarScreenX(contentSize.width())),
+                       SideToolbarMetrics::Top, w, h);
+    if (geometry() != target)
+        setGeometry(target);   // 几何没变就跳过，避免多余重绘
 }
 
 void SideToolbarWidget::setInteractive(bool enabled)

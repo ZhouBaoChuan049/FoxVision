@@ -5,6 +5,7 @@
 #include "LoginOverlay.h"
 
 #include "app/PosterWallPage.h"
+#include "core/WallCameraController.h"
 
 #include <QBitmap>
 #include <QPropertyAnimation>
@@ -276,6 +277,15 @@ void FoxVision::SetSideToolbar()
     m_sideToolbar = new SideToolbarWidget(ui->contentWidget);
     m_sideToolbar->syncGeometry(ui->contentWidget->size());
     m_sideToolbar->raise();  // 置于海报墙之上（顶部栏随后创建，仍在其上）
+
+    // 工具栏随画布横向翻阅漂移：相机把「真实平移」通过 panned 送出来，
+    // 周期回卷 / 缩放锚点修正 / 动画定位都不算翻阅，因此纵向不动、
+    // 斜向只按横向分量移动。连接只在 SetUi() 这一处建立一次。
+    if (m_posterWall && m_posterWall->camera()) {
+        // 工具栏的通道周期、宽度与相位都由布局参数 + 当前相机状态推导，
+        // 因此它严格占据画布预留的那一列，附近的卡片都是完整正方形。
+        m_sideToolbar->setWallCamera(m_posterWall->camera());
+    }
 }
 
 // 登录 / 注册交互层：挂在 contentWidget 上，默认隐藏，不参与任何主布局。

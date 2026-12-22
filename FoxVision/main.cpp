@@ -5,6 +5,10 @@
 #include "SideUserBadge.h"
 #include "LoginOverlay.h"
 #include "LoginWidgets.h"
+#include "SideToolbar.h"
+#include "scene/PosterWallView.h"
+#include "core/WallCameraController.h"
+#include "core/WallLayoutEngine.h"
 #include <QAbstractButton>
 #include <QApplication>
 #include <QIcon>
@@ -12,6 +16,9 @@
 #include <QTimer>
 #include <QPixmap>
 #include <QDir>
+#include <QFile>
+#include <QTextStream>
+#include <QVector>
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
@@ -152,6 +159,309 @@ int main(int argc, char *argv[])
         });
         QTimer::singleShot(2000, &a, &QCoreApplication::quit);
         return a.exec();
+    }
+
+    // 无限循环画布冒烟：平移恰好一个周期应回到完全相同的画面，
+    // 半周期 / 垂直 / 反向大步翻阅都不应出现空洞或边界。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_LOOP")) {
+        FoxVision w;
+        w.show();
+        const QString dir = QCoreApplication::applicationDirPath();
+        QTimer::singleShot(600, [&w, dir]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_loop_start.png")));
+            auto *view = w.findChild<wall::PosterWallView *>();
+            if (!view || !view->camera())
+                return;
+            auto *cam = view->camera();
+            const qreal z  = cam->zoom();
+            const qreal px = cam->period().width();
+            const qreal py = cam->period().height();
+            // panByPixels 用视口像素，除以 zoom 才是场景位移。
+            cam->panByPixels(QPointF(px * z, 0));
+            QTimer::singleShot(160, [&w, dir, cam, z, px, py]() {
+                w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_loop_wrap.png")));
+                cam->panByPixels(QPointF(px * z * 0.5, 0));
+                QTimer::singleShot(160, [&w, dir, cam, z, px, py]() {
+                    w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_loop_half.png")));
+                    cam->panByPixels(QPointF(0, py * z * 1.5));
+                    QTimer::singleShot(160, [&w, dir, cam, z, px]() {
+                        w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_loop_vertical.png")));
+                        cam->panByPixels(QPointF(-px * z * 3.25, 0));
+                        QTimer::singleShot(160, [&w, dir]() {
+                            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_loop_backward.png")));
+                        });
+                    });
+                });
+            });
+        });
+        QTimer::singleShot(2400, &a, &QCoreApplication::quit);
+        return a.exec();
+    }
+
+    // 工具栏嵌入画布冒烟：验证同向线性跟随、纵向不动、斜向按横向分量、
+    // 越出边缘后完全看不见、跨周期回卷不产生可见跳变。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_TOOLBAR_DRIFT")) {
+        FoxVision w;
+        w.show();
+        const QString dir = QCoreApplication::applicationDirPath();
+        auto *view = w.findChild<wall::PosterWallView *>();
+        auto *tb = w.findChild<SideToolbarWidget *>();
+        if (!view || !view->camera() || !tb || !tb->parentWidget())
+            return 1;
+        auto *cam = view->camera();
+        const int contentW = tb->parentWidget()->width();
+        const int barW = tb->width();
+        auto fullyInvisible = [contentW, barW](int x) {
+            return (x + barW <= 0) || (x >= contentW);
+        };
+
+        // 16ms 一步，模拟真实拖动 / 滚轮的连续平移。
+        auto *stepper = new QTimer(&w);
+        stepper->setInterval(16);
+        QPointF panDir;
+        int stepsLeft = 0;
+        bool samplePhase = false;      // 只在纯横向阶段逐帧采样
+        QVector<int> samples;
+        QObject::connect(stepper, &QTimer::timeout, &w, [&, stepper]() {
+            if (stepsLeft <= 0) {
+                stepper->stop();
+                return;
+            }
+            cam->panByPixels(panDir);
+            if (samplePhase)
+                samples.append(tb->x());
+            if (--stepsLeft <= 0)
+                stepper->stop();
+        });
+        auto startPan = [&](const QPointF &d, int n, bool sample) {
+            panDir = d;
+            stepsLeft = n;
+            samplePhase = sample;
+            stepper->start();
+        };
+        auto shot = [&](const QString &name) {
+            w.grab().save(QDir(dir).filePath(name));
+        };
+
+        int x0 = 0, xA = 0, xB = 0, xC = 0, xD = 0;
+        QTimer::singleShot(300, [&]() {
+            x0 = tb->x();
+            shot(QStringLiteral("smoke_drift_before.png"));
+            startPan(QPointF(30, 0), 60, true);    // 一直向右：60 步共 1800px
+        });
+        QTimer::singleShot(600, [&]() {
+            shot(QStringLiteral("smoke_drift_mid.png"));         // 工具栏位于画面中部：验收两侧卡片闭合
+        });
+        QTimer::singleShot(900, [&]() {
+            shot(QStringLiteral("smoke_drift_horizontal.png"));  // 跟随中，明显右移
+        });
+        QTimer::singleShot(1400, [&]() {
+            xA = tb->x();
+            shot(QStringLiteral("smoke_drift_offscreen.png"));   // 已越出边缘 / 从另一边回卷
+            startPan(QPointF(0, 30), 20, false);                // 纯纵向
+        });
+        QTimer::singleShot(1850, [&]() {
+            xB = tb->x();
+            shot(QStringLiteral("smoke_drift_vertical.png"));
+            startPan(QPointF(30, 30), 20, false);               // 斜向
+        });
+        QTimer::singleShot(2300, [&]() {
+            xC = tb->x();
+            shot(QStringLiteral("smoke_drift_diagonal.png"));
+            startPan(QPointF(-30, 0), 20, false);               // 反向
+        });
+        QTimer::singleShot(2750, [&]() {
+            xD = tb->x();
+            shot(QStringLiteral("smoke_drift_reverse.png"));
+
+            // 逐帧检查：方向不反转、回卷只在不可见区发生、可见区内不跳变。
+            bool directionOk = true, wrapOk = true, visibleContinuous = true;
+            bool everInvisible = false;
+            int maxVisibleJump = 0;
+            for (int i = 0; i < samples.size(); ++i) {
+                const int x = samples.at(i);
+                if (fullyInvisible(x))
+                    everInvisible = true;
+                if (i == 0)
+                    continue;
+                const int prev = samples.at(i - 1);
+                const int dx = x - prev;
+                const bool wrap = qAbs(dx) > 100;   // 跨周期取模
+                if (wrap) {
+                    if (!fullyInvisible(prev) || !fullyInvisible(x))
+                        wrapOk = false;
+                } else {
+                    if (dx < 0)
+                        directionOk = false;        // 同向：不应出现反向位移
+                    if (!fullyInvisible(prev) || !fullyInvisible(x)) {
+                        maxVisibleJump = qMax(maxVisibleJump, qAbs(dx));
+                        if (qAbs(dx) > 40)
+                            visibleContinuous = false;
+                    }
+                }
+            }
+
+            QFile report(QDir(dir).filePath(QStringLiteral("smoke_drift_report.txt")));
+            if (report.open(QIODevice::WriteOnly | QIODevice::Text)) {
+                QTextStream out(&report);
+                out << "contentW=" << contentW << " barW=" << barW << "\n";
+                out << "before=" << x0 << " after_horizontal=" << xA
+                    << " after_vertical=" << xB << " after_diagonal=" << xC
+                    << " after_reverse=" << xD << "\n";
+                out << "vertical_moved=" << qAbs(xB - xA)
+                    << " diagonal_moved=" << qAbs(xC - xB)
+                    << " reverse_moved=" << qAbs(xD - xC) << "\n";
+                out << "frames=" << samples.size()
+                    << " max_visible_jump=" << maxVisibleJump
+                    << " ever_invisible=" << everInvisible << "\n";
+                out << "PASS_direction_no_reversal=" << directionOk << "\n";
+                out << "PASS_vertical_unchanged=" << (qAbs(xB - xA) == 0) << "\n";
+                out << "PASS_diagonal_horizontal_component=" << (qAbs(xC - xB) == 600) << "\n";
+                out << "PASS_reverse_follows=" << (xD - xC == -600) << "\n";
+                out << "PASS_can_leave_view=" << everInvisible << "\n";
+                out << "PASS_wrap_only_when_invisible=" << wrapOk << "\n";
+                out << "PASS_continuous_when_visible=" << visibleContinuous << "\n";
+            }
+        });
+        QTimer::singleShot(2950, &a, &QCoreApplication::quit);
+        return a.exec();
+    }
+
+    // 布局自检冒烟：直接调用真实布局引擎，验证「无数巨大海报墙 + 墙内矩形卡片
+    // 尺寸/长宽比适中 + 墙间隙固定 + 工具栏通道」等几何约束。
+    // 不启动窗口，只输出一份几何审计报告，供验收复核。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_LAYOUT_AUDIT")) {
+        const QString dir = QCoreApplication::applicationDirPath();
+        const auto tiles  = wall::WallLayoutEngine::buildBravais(768);
+        const QSizeF wall = wall::WallLayoutEngine::wallSize();
+        const qreal wg    = wall::WallLayoutEngine::wallGap();
+        const qreal spacing = wall::WallLayoutEngine::channelSpacing();
+        const qreal cw      = wall::WallLayoutEngine::channelWidth();
+        const qreal tw      = wall::WallLayoutEngine::toolbarWidth();
+        const qreal inset   = wall::WallLayoutEngine::channelInset();
+        const qreal first   = wall::WallLayoutEngine::firstChannelX();
+        const QSizeF field  = wall::WallLayoutEngine::bravaisFieldSize();
+        const int channelCount = qRound(field.width() / spacing);
+        const qreal leftGap  = inset;                    // 通道左边到工具栏
+        const qreal rightGap = cw - tw - inset;          // 工具栏到通道右边
+        constexpr int kWallRows = 8;                     // 与布局引擎一致
+        const qreal rowStride = wall.height() + wg;
+
+        // 每面巨大海报墙的世界区间；卡片必须完整落在某一面墙内。
+        QVector<QPair<qreal, qreal>> wallXs;
+        for (int u = 0; u < channelCount; ++u) {
+            for (int i = 0; i < 2; ++i) {
+                const qreal x0 = u * spacing + i * (wall.width() + wg);
+                wallXs.append(qMakePair(x0, x0 + wall.width()));
+            }
+        }
+        QVector<QPair<qreal, qreal>> wallYs;
+        for (int r = 0; r < kWallRows; ++r) {
+            const qreal y0 = r * rowStride;
+            wallYs.append(qMakePair(y0, y0 + wall.height()));
+        }
+        QVector<int> perWall(wallXs.size() * wallYs.size(), 0);
+
+        int inChannel = 0, overlaps = 0, outside = 0, outsideWall = 0;
+        int inToolbar = 0, extremeAspect = 0;
+        qreal minSide = 1e9, maxSide = 0.0, minAspect = 1e9, maxAspect = 0.0;
+        QVector<QRectF> rects;
+        rects.reserve(tiles.size());
+        for (const auto &t : tiles)
+            rects.append(QRectF(t.topLeft, t.size));
+
+        for (int i = 0; i < rects.size(); ++i) {
+            const QRectF &r = rects.at(i);
+            const qreal shortSide = qMin(r.width(), r.height());
+            const qreal longSide  = qMax(r.width(), r.height());
+            const qreal aspect   = longSide / qMax<qreal>(1.0, shortSide);
+            minSide   = qMin(minSide, shortSide);
+            maxSide   = qMax(maxSide, longSide);
+            minAspect = qMin(minAspect, aspect);
+            maxAspect = qMax(maxAspect, aspect);
+            if (aspect > 2.2)
+                ++extremeAspect;
+            if (r.left() < -0.01 || r.top() < -0.01 ||
+                r.right() > field.width() + 0.01 || r.bottom() > field.height() + 0.01)
+                ++outside;
+
+            int wx = -1, wy = -1;
+            for (int k = 0; k < wallXs.size(); ++k) {
+                if (r.left() >= wallXs.at(k).first - 0.01 &&
+                    r.right() <= wallXs.at(k).second + 0.01) { wx = k; break; }
+            }
+            for (int k = 0; k < wallYs.size(); ++k) {
+                if (r.top() >= wallYs.at(k).first - 0.01 &&
+                    r.bottom() <= wallYs.at(k).second + 0.01) { wy = k; break; }
+            }
+            if (wx < 0 || wy < 0)
+                ++outsideWall;
+            else
+                ++perWall[wy * wallXs.size() + wx];
+
+            // 通道列是 [c, c+cw]，卡片不得侵入；工具栏矩形同样不得被卡片覆盖。
+            for (int k = 0; k < channelCount; ++k) {
+                const qreal c = first + k * spacing;
+                if (r.right() > c + 0.01 && r.left() < c + cw - 0.01)
+                    ++inChannel;
+                if (r.right() > c + inset + 0.01 && r.left() < c + inset + tw - 0.01)
+                    ++inToolbar;
+            }
+            for (int j = i + 1; j < rects.size(); ++j) {
+                const QRectF o = r.intersected(rects.at(j));
+                if (!o.isEmpty() && o.width() > 0.01 && o.height() > 0.01)
+                    ++overlaps;
+            }
+        }
+
+        int minWallTiles = 1000000, maxWallTiles = 0, usedWalls = 0;
+        for (int n : std::as_const(perWall)) {
+            if (n > 0) ++usedWalls;
+            minWallTiles = qMin(minWallTiles, n);
+            maxWallTiles = qMax(maxWallTiles, n);
+        }
+        const bool periodOk = qAbs(field.width() / spacing - channelCount) < 0.001;
+        QFile report(QDir(dir).filePath(QStringLiteral("smoke_layout_report.txt")));
+        if (report.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            QTextStream out(&report);
+            out << "tiles=" << tiles.size()
+                << " field=" << field.width() << "x" << field.height()
+                << " wall=" << wall.width() << "x" << wall.height()
+                << " wallGap=" << wg << "\n";
+            out << "channelSpacing=" << spacing << " channelWidth=" << cw
+                << " toolbarWidth=" << tw << " inset=" << inset
+                << " channels=" << channelCount << "\n";
+            out << "leftGap=" << leftGap << " rightGap=" << rightGap << "\n";
+            out << "walls=" << usedWalls << "/" << perWall.size()
+                << " wallTiles=" << minWallTiles << ".." << maxWallTiles << "\n";
+            out << "cardShortSide=" << minSide << ".." << maxSide
+                << " aspect=" << minAspect << ".." << maxAspect
+                << " extremeAspect(>2.2)=" << extremeAspect << "\n";
+            out << "inChannel=" << inChannel << " inToolbar=" << inToolbar
+                << " overlaps=" << overlaps << " outside=" << outside
+                << " outsideWall=" << outsideWall << "\n";
+            out << "PASS_giant_walls_complete="
+                << (usedWalls == perWall.size() && minWallTiles == 12 && maxWallTiles == 12) << "\n";
+            out << "PASS_card_size_reasonable=" << (minSide >= 250.0) << "\n";
+            out << "PASS_aspect_moderate="
+                << (extremeAspect == 0 && maxAspect <= 2.2) << "\n";
+            out << "PASS_no_card_in_wall_gap=" << (outsideWall == 0) << "\n";
+            out << "PASS_no_card_in_channel=" << (inChannel == 0) << "\n";
+            out << "PASS_toolbar_gap_both_sides="
+                << (leftGap > 0.0 && rightGap > 0.0 && qAbs(leftGap - rightGap) < 0.01) << "\n";
+            out << "PASS_toolbar_inside_channel=" << (inToolbar == 0) << "\n";
+            out << "PASS_no_overlap=" << (overlaps == 0) << "\n";
+            out << "PASS_inside_period=" << (outside == 0) << "\n";
+            out << "PASS_period_integer_channels=" << periodOk << "\n";
+        }
+        // 导出真实卡片矩形，供结构示意图绘制（不是复现算法，就是引擎输出）。
+        QFile tileDump(QDir(dir).filePath(QStringLiteral("smoke_layout_tiles.txt")));
+        if (tileDump.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            QTextStream dump(&tileDump);
+            for (const QRectF &r : std::as_const(rects))
+                dump << r.x() << " " << r.y() << " " << r.width() << " " << r.height() << "\n";
+        }
+        return 0;
     }
 
     // 冒烟测试：设置 FOXVISION_SMOKE=1 时跳过启动页，直接显示主窗口并截图后退出，

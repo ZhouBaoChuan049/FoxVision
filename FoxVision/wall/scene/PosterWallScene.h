@@ -3,8 +3,10 @@
 #include <QGraphicsScene>
 #include <QHash>
 #include <QPixmap>
+#include <QPointF>
 #include <QRectF>
 #include <QSize>
+#include <QSizeF>
 
 class QTimer;
 
@@ -27,8 +29,13 @@ public:
 
     void setCamera(WallCameraController *camera);
 
+    // 与相机共用同一个平铺周期：按 (id, kx, ky) 无限复制卡片，
+    // 使相机回卷前后画面完全一致。
+    void setTiling(const QSizeF &period, const QPointF &origin);
+
     // 屏幕固定的毛玻璃底图：等比铺满视口，不随画布平移/缩放漂移。
     void setBackdrop(const QPixmap &pixmap);
+
 
     PosterCardItem *itemForId(int id) const;
     int liveItemCount() const { return m_items.size(); }
@@ -52,6 +59,7 @@ signals:
 
 private slots:
     void onViewChanged();
+    void onCameraWrapped();
     void onLibraryReset();
     void onGeometryChanged(int id);
     void onSelectionChanged(int previousId, int currentId);
@@ -62,14 +70,18 @@ protected:
     void drawForeground(QPainter *painter, const QRectF &rect) override;
 
 private:
-    PosterCardItem *createItem(int id);
+    PosterCardItem *createItem(int id, int kx, int ky);
+    void updateTilingSceneRect();
     void applyLensTo(PosterCardItem *item);
     bool matchesLens(int id) const;
     bool needsRecull(const QRectF &visible) const;
 
     PosterDataModel *m_model = nullptr;
     WallCameraController *m_camera = nullptr;
-    QHash<int, PosterCardItem *> m_items;
+    // 复合键编码 (id, kx, ky)，见 makeItemKey；逻辑 id 不再是唯一键。
+    QHash<quint64, PosterCardItem *> m_items;
+    QSizeF  m_period;
+    QPointF m_periodOrigin;
     QTimer *m_syncTimer = nullptr;
 
     QRectF m_cullVisibleRect;

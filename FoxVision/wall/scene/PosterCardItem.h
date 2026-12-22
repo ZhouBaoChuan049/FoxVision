@@ -30,6 +30,13 @@ public:
     int recordId() const { return m_record.id; }
     QRectF cardRect() const { return QRectF(QPointF(0, 0), m_record.size()); }
 
+    // 无限循环平铺：同一个逻辑卡片在每个周期副本中各有一个 item。
+    // kx/ky 是周期索引，offset = (kx*period.w, ky*period.h)。
+    void setTileIndex(int kx, int ky, const QPointF &offset);
+    int tileKx() const { return m_tileKx; }
+    int tileKy() const { return m_tileKy; }
+    QPointF tileOffset() const { return m_tileOffset; }
+
     // 后续视频封面入口：传入已解码的帧即可，磁贴不负责解码和 IO。
     void setCover(const QPixmap &cover);
     void clearCover();
@@ -61,6 +68,10 @@ private:
     PosterRecord m_record;
     PosterDataModel *m_model = nullptr;
     QPixmap m_cover;
+
+    int m_tileKx = 0;
+    int m_tileKy = 0;
+    QPointF m_tileOffset;
 
     bool m_hovered = false;
     bool m_expanded = false;

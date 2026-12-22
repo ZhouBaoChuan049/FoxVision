@@ -5,6 +5,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QSize>
+#include <QSizeF>
 #include <QTimer>
 
 class QGraphicsView;
@@ -56,7 +57,14 @@ public:
     void  stopGlide();
     bool  isGliding() const { return m_glideTimer.isActive(); }
 
-    // --- limits ------------------------------------------------------------
+    // --- 无限循环画布 ------------------------------------------------------
+    // 布局包围盒作为平铺周期：相机中心按周期取模回卷，场景按同一周期平铺卡片副本，
+    // 因此回卷前后画面完全一致，用户永远翻不到边界。
+    void setPeriod(const QSizeF &period, const QPointF &origin = QPointF());
+    QSizeF period() const { return m_period; }
+    QPointF periodOrigin() const { return m_periodOrigin; }
+
+    // 兼容旧接口（仅保留查询，不再用于钳制相机）
     void setSceneBounds(const QRectF &bounds);
     QRectF sceneBounds() const { return m_bounds; }
 
@@ -66,6 +74,8 @@ public:
 signals:
     void viewChanged();
     void glidingChanged(bool gliding);
+    // 相机刚跨越一个周期并回卷：场景必须立即重建平铺副本，避免一帧空洞
+    void wrapped();
 
 private slots:
     void onGlideTick();
@@ -74,12 +84,14 @@ private:
     void   translateContent(const QPointF &sceneDelta);
     void   setZoomKeepAnchor(qreal newZoom, const QPointF &viewportAnchor);
     QPointF viewportCenterPx() const;
-    void   enforceBounds();
+    void   wrapToPeriod();
     void   notifyChanged();
 
     QGraphicsView *m_view = nullptr;
 
-    QRectF m_bounds;
+    QRectF  m_bounds;
+    QSizeF  m_period;         // 平铺周期（布局完整块网格尺寸）
+    QPointF m_periodOrigin;   // 周期原点（布局包围盒左上角）
     qreal  m_minZoom = 0.34;
     qreal  m_maxZoom = 2.20;
 
