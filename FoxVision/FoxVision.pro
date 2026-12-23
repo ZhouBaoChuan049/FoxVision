@@ -30,6 +30,9 @@ SOURCES += $$files($$PWD/wall/app/*.cpp) \
     $$files($$PWD/wall/ui/*.cpp) \
     $$files($$PWD/wall/media/*.cpp)
 
+# 视频信息界面（点击卡片后进入的详情覆盖层）
+SOURCES += $$files($$PWD/videoinfo/*.cpp)
+
 HEADERS += \
     FoxVision.h \
     StartUpPage.h \
@@ -48,6 +51,8 @@ HEADERS += $$files($$PWD/wall/app/*.h) \
     $$files($$PWD/wall/scene/*.h) \
     $$files($$PWD/wall/ui/*.h) \
     $$files($$PWD/wall/media/*.h)
+
+HEADERS += $$files($$PWD/videoinfo/*.h)
 
 FORMS += \
     FoxVision.ui

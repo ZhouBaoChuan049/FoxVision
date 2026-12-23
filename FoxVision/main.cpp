@@ -8,10 +8,20 @@
 #include "SideToolbar.h"
 #include "scene/PosterWallView.h"
 #include "scene/PosterCardItem.h"
+#include "core/PosterDataModel.h"
 #include "core/WallCameraController.h"
 #include "core/WallLayoutEngine.h"
 #include "media/WallCoverLibrary.h"
+#include "app/PosterWallPage.h"
+#include "scene/PosterWallScene.h"
+#include "videoinfo/VideoInfoData.h"
+#include "videoinfo/VideoInfoOverlay.h"
+#include "videoinfo/VideoInfoWidgets.h"
 #include <QAbstractButton>
+#include <QGraphicsItem>
+#include <QMouseEvent>
+#include <QProgressBar>
+#include <QSlider>
 #include <QApplication>
 #include <QIcon>
 #include <QImageReader>
@@ -551,6 +561,252 @@ int main(int argc, char *argv[])
             }
         });
         QTimer::singleShot(1400, &a, &QCoreApplication::quit);
+        return a.exec();
+    }
+
+    // 视频信息界面冒烟：模拟真实点击画布卡片，验证覆盖层进入 / 渲染 / 退出，
+    // 以及左上角 hover 才出现的返回按钮与「无底部进度条」这两条标注要求。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_VIDEO_INFO")) {
+        FoxVision w;
+        w.show();
+        const QString dir = QCoreApplication::applicationDirPath();
+        QPoint posBefore;
+        bool mouseAbsorbed = false;
+
+        QTimer::singleShot(400, [&w]() {
+            auto *view = w.findChild<wall::PosterWallView *>();
+            if (!view)
+                return;
+            QPoint target;
+            const QList<QGraphicsItem *> visible = view->items(view->viewport()->rect());
+            for (QGraphicsItem *item : visible) {
+                auto *card = dynamic_cast<wall::PosterCardItem *>(item);
+                if (!card)
+                    continue;
+                const QRectF vr = view->mapFromScene(card->sceneBoundingRect()).boundingRect();
+                const QPoint c = vr.center().toPoint();
+                if (view->viewport()->rect().contains(c)) {
+                    target = c;
+                    break;
+                }
+            }
+            if (target.isNull())
+                return;
+            QMouseEvent press(QEvent::MouseButtonPress, QPointF(target), QPointF(target),
+                              Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(view->viewport(), &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, QPointF(target), QPointF(target),
+                                Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(view->viewport(), &release);
+        });
+
+        // 鼠标悬停到卡片标题的滑动窗口：长标题应开始慢速摆动，短标题不动。
+        QTimer::singleShot(1300, [&w]() {
+            auto *card = w.findChild<wall::VideoCoverCard *>();
+            if (!card)
+                return;
+            const QPointF p = card->titleHoverPoint();
+            QMouseEvent move(QEvent::MouseMove, p, p,
+                             Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(card, &move);
+        });
+
+        // 鼠标靠近左上角：返回按钮应当淡入（放在跳位回归之后，
+        // 否则回归里那次右下角的移动会把返回按钮淡出，后续 click 失效）。
+        QTimer::singleShot(1400, [&w]() {
+            auto *overlay = w.findChild<wall::VideoInfoOverlay *>();
+            if (!overlay || !overlay->isOpen())
+                return;
+            QMouseEvent move(QEvent::MouseMove, QPointF(60, 60), QPointF(60, 60),
+                             Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(overlay, &move);
+        });
+
+        // 回归「点击非按钮部分窗口跳到鼠标右下角」：在覆盖层上按下并移动，
+        // 再把沿父链传播上来的移动事件手动送到主窗口，窗口位置必须不变。
+        QTimer::singleShot(1200, [&w, &posBefore, &mouseAbsorbed]() {
+            auto *overlay = w.findChild<wall::VideoInfoOverlay *>();
+            if (!overlay || !overlay->isOpen())
+                return;
+            posBefore = w.pos();
+            const QPoint local(qRound(overlay->width() * 0.52),
+                               qRound(overlay->height() * 0.80));
+            const QPoint global = overlay->mapToGlobal(local);
+            QMouseEvent press(QEvent::MouseButtonPress, QPointF(local), QPointF(global),
+                              Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(overlay, &press);
+            QMouseEvent move(QEvent::MouseMove, QPointF(local), QPointF(global),
+                             Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(overlay, &move);
+            mouseAbsorbed = move.isAccepted();   // 若为 false 说明会沿父链传播
+            QMouseEvent release(QEvent::MouseButtonRelease, QPointF(local), QPointF(global),
+                                Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(overlay, &release);
+            // 模拟传播到主窗口的那一次移动（修复前会用旧的 m_dragOffset 搬窗口）。
+            QMouseEvent propagated(QEvent::MouseMove, QPointF(local), QPointF(global),
+                                   Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&w, &propagated);
+        });
+
+        QTimer::singleShot(1600, [&w, dir, &posBefore, &mouseAbsorbed]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_video_info.png")));
+
+            auto *overlay = w.findChild<wall::VideoInfoOverlay *>();
+            auto *panel = w.findChild<wall::VideoInfoPanel *>();
+            auto *card = w.findChild<wall::VideoCoverCard *>();
+            auto *back = w.findChild<wall::VideoBackButton *>();
+            const auto tabs = overlay ? overlay->findChildren<wall::VideoTabButton *>()
+                                      : QList<wall::VideoTabButton *>();
+            const bool tabsOk = tabs.size() == 2
+                             && tabs.at(0)->text() == QStringLiteral("视频资料")
+                             && tabs.at(1)->text() == QStringLiteral("音频资料");
+            const bool noProgress = overlay
+                && overlay->findChildren<QProgressBar *>().isEmpty()
+                && overlay->findChildren<QSlider *>().isEmpty();
+            int expandedId = -1;
+            if (auto *page = w.findChild<wall::PosterWallPage *>())
+                expandedId = page->wallScene()->expandedId();
+
+            QFile report(QDir(dir).filePath(QStringLiteral("smoke_video_info_report.txt")));
+            if (report.open(QIODevice::WriteOnly | QIODevice::Text)) {
+                QTextStream out(&report);
+                out << "overlay_open=" << (overlay && overlay->isOpen() && overlay->isVisible()) << "\n";
+                out << "card_tilt=" << (card ? card->tilt() : 0.0) << "\n";
+                out << "cover_card="
+                    << (card ? card->width() : 0) << "x"
+                    << (card ? card->height() : 0) << "\n";
+                out << "panel_reveal=" << (panel ? panel->reveal() : 0.0) << "\n";
+                out << "meta_count=" << (panel ? panel->metaCount() : 0) << "\n";
+                out << "tabs=" << (tabs.size() >= 2 ? tabs.at(0)->text() : QString())
+                    << "/" << (tabs.size() >= 2 ? tabs.at(1)->text() : QString()) << "\n";
+                out << "back_fade=" << (back ? back->fade() : 0.0) << "\n";
+                out << "canvas_expanded_id=" << expandedId << "\n";
+                out << "PASS_overlay_opened="
+                    << (overlay && overlay->isOpen() && overlay->isVisible()) << "\n";
+                out << "PASS_card_detached_with_tilt="
+                    << (card && card->tilt() < -5.0 && card->tilt() > -7.0) << "\n";
+                out << "PASS_cover_card_square="
+                    << (card && qAbs(card->width() - card->height()) <= 1
+                        && card->width() > 300) << "\n";
+                out << "PASS_panel_revealed=" << (panel && panel->reveal() > 0.95) << "\n";
+                out << "PASS_eight_meta_fields=" << (panel && panel->metaCount() == 8) << "\n";
+                out << "PASS_tabs_text=" << tabsOk << "\n";
+                out << "PASS_back_button_on_hover=" << (back && back->fade() > 0.9) << "\n";
+                out << "PASS_no_bottom_progress_bar=" << noProgress << "\n";
+                out << "PASS_old_expand_state_cleared=" << (expandedId == -1) << "\n";
+                out << "window_pos_before=" << posBefore.x() << "," << posBefore.y()
+                    << " after=" << w.pos().x() << "," << w.pos().y() << "\n";
+                out << "PASS_overlay_absorbs_mouse_events=" << mouseAbsorbed << "\n";
+                out << "PASS_no_window_jump_on_overlay_click="
+                    << (w.pos() == posBefore) << "\n";
+                const bool marqueeOn = card && card->marqueeAvailable();
+                const qreal marqueeOff = card ? card->marqueeOffset() : 0.0;
+                const int marqueeMs = card ? card->marqueeDuration() : 0;
+                out << "action_tilt=" << (card ? card->actionTilt() : 0.0) << "\n";
+                out << "marquee_available=" << marqueeOn
+                    << " offset=" << marqueeOff << " duration_ms=" << marqueeMs << "\n";
+                out << "PASS_actions_parallel_to_title="
+                    << (card && qAbs(card->actionTilt() - card->tilt()) < 0.01) << "\n";
+                out << "PASS_marquee_only_for_long_titles="
+                    << ((!marqueeOn && qFuzzyIsNull(marqueeOff))
+                        || (marqueeOn && marqueeOff < -0.01)) << "\n";
+                out << "PASS_marquee_slow=" << (!marqueeOn || marqueeMs >= 6000) << "\n";
+            }
+        });
+
+        // 点击返回按钮退出详情界面。
+        QTimer::singleShot(1750, [&w]() {
+            if (auto *back = w.findChild<wall::VideoBackButton *>())
+                back->click();
+        });
+
+        QTimer::singleShot(2300, [&w, dir]() {
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_video_info_closed.png")));
+            auto *overlay = w.findChild<wall::VideoInfoOverlay *>();
+            QFile report(QDir(dir).filePath(QStringLiteral("smoke_video_info_report.txt")));
+            if (report.open(QIODevice::Append | QIODevice::Text)) {
+                QTextStream out(&report);
+                out << "PASS_closed_after_back="
+                    << (overlay && !overlay->isOpen() && overlay->isHidden()) << "\n";
+            }
+        });
+        QTimer::singleShot(2600, &a, &QCoreApplication::quit);
+        return a.exec();
+    }
+
+    // 专项冒烟：确定性构造一个长标题，验证滑动窗口的慢速左右摆动确实生效。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_VIDEO_INFO_LONG")) {
+        FoxVision w;
+        w.show();
+        const QString dir = QCoreApplication::applicationDirPath();
+
+        QTimer::singleShot(300, [&w]() {
+            auto *overlay = w.findChild<wall::VideoInfoOverlay *>();
+            auto *page = w.findChild<wall::PosterWallPage *>();
+            if (!overlay || !page || !page->model() || page->model()->count() == 0)
+                return;
+            wall::VideoInfoData data = wall::VideoInfoData::fromRecord(page->model()->at(0));
+            data.title = QStringLiteral("Velvet Static (Remastered) — 夜航西飞 · 完整版");
+            const QPixmap cover = wall::WallCoverLibrary::instance()
+                                      .pickDisplay(data.coverIndex, 800);
+            overlay->openFor(data, cover, QRectF(180, 180, 120, 120));
+        });
+
+        QStringList samples;
+        auto sample = [&w, &samples](const char *tag) {
+            auto *card = w.findChild<wall::VideoCoverCard *>();
+            samples << QStringLiteral("%1 hovered=%2 running=%3 offset=%4 overflow=%5 tilt=%6")
+                       .arg(QString::fromUtf8(tag))
+                       .arg(card && card->marqueeHovered())
+                       .arg(card && card->marqueeRunning())
+                       .arg(card ? card->marqueeOffset() : 0.0)
+                       .arg(card ? card->marqueeOverflow() : 0.0)
+                       .arg(card ? card->actionTilt() : 0.0);
+        };
+
+        QTimer::singleShot(900, [&w, &sample]() {
+            auto *card = w.findChild<wall::VideoCoverCard *>();
+            if (!card)
+                return;
+            const QPointF p = card->titleHoverPoint();
+            QMouseEvent move(QEvent::MouseMove, p, p,
+                             Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(card, &move);
+            sample("after_hover");
+        });
+        QTimer::singleShot(1000, [&sample]() { sample("t1000"); });
+        QTimer::singleShot(1200, [&sample]() { sample("t1200"); });
+        QTimer::singleShot(1400, [&sample]() { sample("t1400"); });
+
+        QTimer::singleShot(1500, [&w, dir, &samples]() {
+            // 先采样再抓图：QWidget::grab() 会同步派发 Resize/LayoutRequest，
+            // 若先抓图可能把一个「同尺寸 resize」造成的复位误记成动画没生效。
+            auto *card = w.findChild<wall::VideoCoverCard *>();
+            const bool available = card && card->marqueeAvailable();
+            const qreal offset = card ? card->marqueeOffset() : 0.0;
+            const int ms = card ? card->marqueeDuration() : 0;
+            const bool hovered = card && card->marqueeHovered();
+            const bool running = card && card->marqueeRunning();
+            const qreal overflow = card ? card->marqueeOverflow() : 0.0;
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_video_info_long.png")));
+            const qreal offsetAfterGrab = card ? card->marqueeOffset() : 0.0;
+            QFile report(QDir(dir).filePath(QStringLiteral("smoke_video_info_long_report.txt")));
+            if (report.open(QIODevice::WriteOnly | QIODevice::Text)) {
+                QTextStream out(&report);
+                out << "marquee_available=" << available
+                    << " offset=" << offset << " duration_ms=" << ms
+                    << " hovered=" << hovered
+                    << " running=" << running
+                    << " overflow=" << overflow
+                    << " offset_after_grab=" << offsetAfterGrab << "\n";
+                out << "PASS_long_title_uses_marquee=" << available << "\n";
+                out << "PASS_marquee_moves_on_hover=" << (offset < -0.01) << "\n";
+                out << "PASS_marquee_slow=" << (ms >= 6000) << "\n";
+                for (const QString &s : samples)
+                    out << s << "\n";
+            }
+        });
+        QTimer::singleShot(1800, &a, &QCoreApplication::quit);
         return a.exec();
     }
 

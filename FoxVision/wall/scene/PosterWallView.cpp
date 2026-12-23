@@ -188,10 +188,14 @@ void PosterWallView::mouseReleaseEvent(QMouseEvent *event)
         if (!m_movedEnough && m_pendingItem) {
             const QPointF scenePos = mapToScene(event->pos());
             const QPointF local = m_pendingItem->mapFromScene(scenePos);
-            if (m_pendingItem->shape().contains(local))
+            if (m_pendingItem->shape().contains(local)) {
+                const QRectF viewportRect =
+                    mapFromScene(m_pendingItem->sceneBoundingRect()).boundingRect();
                 emit cardClicked(m_pendingItem->recordId(), scenePos);
-            else
+                emit cardActivated(m_pendingItem->recordId(), viewportRect);
+            } else {
                 emit blankClicked();
+            }
         }
         break;
     }

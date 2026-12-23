@@ -26,6 +26,12 @@ public:
     WallCameraController *camera() const { return m_camera; }
     // 只读访问场景：主窗口把工具栏通道位置转发给场景，让卡片避开它。
     PosterWallScene *wallScene() const { return m_scene; }
+    // 只读访问模型：详情界面按 id 取卡片记录，不改动模型状态。
+    PosterDataModel *model() const { return m_model; }
+
+signals:
+    // 点击卡片进入视频信息界面，主窗口连接此信号打开覆盖层。
+    void cardActivated(int id, const QRectF &contentRect);
 
 public slots:
     void resetView();

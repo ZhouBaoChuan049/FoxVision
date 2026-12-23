@@ -40,6 +40,9 @@ public:
 signals:
     void blankClicked();
     void cardClicked(int id, const QPointF &scenePos);
+    // 点击卡片进入详情界面：附带卡片当前在视口里的屏幕矩形，
+    // 供覆盖层把这张卡从画布中「脱离」出来做放大动画。
+    void cardActivated(int id, const QRectF &viewportRect);
     void cardMoved(int id);
     void draggingChanged(bool dragging);
 

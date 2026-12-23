@@ -5,7 +5,11 @@
 #include "LoginOverlay.h"
 
 #include "app/PosterWallPage.h"
+#include "core/PosterDataModel.h"
 #include "core/WallCameraController.h"
+#include "media/WallCoverLibrary.h"
+#include "videoinfo/VideoInfoData.h"
+#include "videoinfo/VideoInfoOverlay.h"
 
 #include <QBitmap>
 #include <QPropertyAnimation>
@@ -156,6 +160,7 @@ void FoxVision::SetUi()
 
     SetTopBar();
     SetLoginOverlay();
+    SetVideoInfoOverlay();
 }
 
 //主界面背景：等比缩放到铺满主界面，绘制时居中裁剪超出部分，保证图片不变形
@@ -251,7 +256,8 @@ void FoxVision::paintEvent(QPaintEvent *)
 void FoxVision::UpdateTitleBarBackdrop()
 {
     if (!m_titleBar || m_capturingBackdrop || m_draggingWindow
-        || (m_loginOverlay && m_loginOverlay->isOpen())) {
+        || (m_loginOverlay && m_loginOverlay->isOpen())
+        || (m_videoInfoOverlay && m_videoInfoOverlay->isOpen())) {
         return;
     }
 
@@ -325,6 +331,53 @@ void FoxVision::OpenLogin()
     // 让事件过滤在本轮抓图期间跳过 UpdateTitleBarBackdrop()，杜绝递归。
     m_capturingBackdrop = true;
     m_loginOverlay->open();
+    m_capturingBackdrop = false;
+}
+
+// 视频信息界面：挂在 contentWidget 上，默认隐藏；卡片激活是唯一入口。
+void FoxVision::SetVideoInfoOverlay()
+{
+    m_videoInfoOverlay = new wall::VideoInfoOverlay(ui->contentWidget);
+    m_videoInfoOverlay->syncGeometry(ui->contentWidget->size());
+
+    connect(m_posterWall, &wall::PosterWallPage::cardActivated,
+            this, &FoxVision::OpenVideoInfo);
+
+    // 关闭动画结束后恢复顶部栏轮询；期间主界面完整恢复，其余功能不受影响。
+    connect(m_videoInfoOverlay, &wall::VideoInfoOverlay::closed, this, [this]() {
+        if (m_hoverPollTimer && !m_hoverPollTimer->isActive())
+            m_hoverPollTimer->start();
+    });
+
+    // 播放 / 加入队列只留信号接口，当前工程没有播放服务，不伪造播放状态。
+}
+
+void FoxVision::OpenVideoInfo(int id, const QRectF &contentRect)
+{
+    if (!m_videoInfoOverlay || m_videoInfoOverlay->isOpen()
+        || (m_loginOverlay && m_loginOverlay->isOpen()))
+        return;
+    const wall::PosterRecord *record = m_posterWall->model()
+                                     ? m_posterWall->model()->find(id) : nullptr;
+    if (!record)
+        return;
+
+    // 与登录面板同样的处理：收起顶部栏、停轮询，避免抓图递归与动画抢帧。
+    CancelHide();
+    if (m_titleBar)
+        m_titleBar->conceal();
+    if (m_hoverPollTimer)
+        m_hoverPollTimer->stop();
+
+    const wall::VideoInfoData data = wall::VideoInfoData::fromRecord(*record);
+    // 大封面按设备像素长边挑一个已解码变体（Folia 的尺寸阶梯策略）。
+    const int deviceEdge = qRound(qMax(contentRect.width(),
+                                       qreal(width()) * 0.35) * 2.0);
+    const QPixmap cover = wall::WallCoverLibrary::instance()
+                              .pickDisplay(record->coverIndex, deviceEdge);
+
+    m_capturingBackdrop = true;
+    m_videoInfoOverlay->openFor(data, cover, contentRect);
     m_capturingBackdrop = false;
 }
 
@@ -407,7 +460,8 @@ void FoxVision::ScheduleHide()
 void FoxVision::PollTopBarHover()
 {
     if (!m_titleBar || !isVisible()
-        || (m_loginOverlay && m_loginOverlay->isOpen())) {
+        || (m_loginOverlay && m_loginOverlay->isOpen())
+        || (m_videoInfoOverlay && m_videoInfoOverlay->isOpen())) {
         return;
     }
     if (m_draggingWindow) {
@@ -934,6 +988,8 @@ void FoxVision::UpdateWindowState()
         m_sideToolbar->syncGeometry(ui->contentWidget->size());
     if (m_loginOverlay)
         m_loginOverlay->syncGeometry(ui->contentWidget->size());
+    if (m_videoInfoOverlay)
+        m_videoInfoOverlay->syncGeometry(ui->contentWidget->size());
     if (m_titleBar) {
         m_titleBar->syncGeometry(ui->contentWidget->size());
         // 最大化/全屏后顶部栏是收起的，没必要在动画结束这一帧抓图+模糊。
@@ -957,6 +1013,16 @@ bool FoxVision::eventFilter(QObject *obj, QEvent *event)
         }
     }
 
+    // 视频信息界面打开时，Esc 优先退出详情，避免被全屏 Esc 或画布抢先消费。
+    if (m_videoInfoOverlay && m_videoInfoOverlay->isOpen()
+        && event->type() == QEvent::KeyPress) {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        if (keyEvent->key() == Qt::Key_Escape) {
+            m_videoInfoOverlay->closePanel();
+            return true;
+        }
+    }
+
     // 全屏时 Esc 统一由主窗口处理，避免被海报墙的 keyPressEvent 抢先消费。
     if (m_isFullScreen && event->type() == QEvent::KeyPress) {
         auto *keyEvent = static_cast<QKeyEvent *>(event);
@@ -976,9 +1042,13 @@ bool FoxVision::eventFilter(QObject *obj, QEvent *event)
                     m_sideToolbar->syncGeometry(ui->contentWidget->size());
                 if (m_loginOverlay)
                     m_loginOverlay->syncGeometry(ui->contentWidget->size());
+                if (m_videoInfoOverlay)
+                    m_videoInfoOverlay->syncGeometry(ui->contentWidget->size());
                 if (m_titleBar) {
-                    // 登录快照抓图期间跳过顶部栏采样，避免 grab() 递归。
-                    if (!(m_loginOverlay && m_loginOverlay->isCapturing()))
+                    // 快照抓图期间跳过顶部栏采样，避免 grab() 递归。
+                    const bool capturing = (m_loginOverlay && m_loginOverlay->isCapturing())
+                                        || (m_videoInfoOverlay && m_videoInfoOverlay->isCapturing());
+                    if (!capturing)
                         UpdateTitleBarBackdrop();
                     m_titleBar->syncGeometry(ui->contentWidget->size());
                 }
@@ -1009,7 +1079,10 @@ void FoxVision::mousePressEvent(QMouseEvent *event)
 //鼠标移动：左键按住时，用当前鼠标位置减去偏移得到新的窗口左上角
 void FoxVision::mouseMoveEvent(QMouseEvent *event)
 {
-    if ((event->buttons() & Qt::LeftButton) && !m_windowAnimating) {
+    // 只有「由主窗口/顶部栏按下所发起」的拖拽才移动窗口。
+    // Overlay 子控件的鼠标移动可能沿父链传播上来，若只判断左键按下，
+    // 会用上一次（甚至全零）的 m_dragOffset 把窗口搬到鼠标位置。
+    if (m_draggingWindow && (event->buttons() & Qt::LeftButton) && !m_windowAnimating) {
         this->move(event->globalPosition().toPoint() - m_dragOffset);
     }
     QWidget::mouseMoveEvent(event);
@@ -1046,6 +1119,8 @@ void FoxVision::resizeEvent(QResizeEvent *event)
         m_sideToolbar->syncGeometry(ui->contentWidget->size());
     if (m_loginOverlay)
         m_loginOverlay->syncGeometry(ui->contentWidget->size());
+    if (m_videoInfoOverlay)
+        m_videoInfoOverlay->syncGeometry(ui->contentWidget->size());
     if (m_titleBar) {
         UpdateTitleBarBackdrop();
         m_titleBar->syncGeometry(ui->contentWidget->size());

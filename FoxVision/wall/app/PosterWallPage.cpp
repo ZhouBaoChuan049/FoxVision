@@ -79,6 +79,16 @@ void PosterWallPage::buildUi()
     connect(m_view, &PosterWallView::cardClicked, this, &PosterWallPage::onCardClicked);
     connect(m_view, &PosterWallView::blankClicked, this, &PosterWallPage::onBlankClicked);
     connect(m_view, &PosterWallView::cardMoved, this, &PosterWallPage::onCardMoved);
+
+    // 卡片激活：把视口坐标的卡片矩形换算到 contentWidget 坐标后转发给主窗口，
+    // 覆盖层据此把这张卡从画布中放大「脱离」出来。
+    connect(m_view, &PosterWallView::cardActivated, this,
+            [this](int id, const QRectF &viewportRect) {
+                QRectF rect = viewportRect.translated(m_view->mapTo(this, QPoint(0, 0)));
+                if (parentWidget())
+                    rect.translate(mapTo(parentWidget(), QPoint(0, 0)));
+                emit cardActivated(id, rect);
+            });
 }
 
 void PosterWallPage::paintEvent(QPaintEvent *)
@@ -130,10 +140,13 @@ void PosterWallPage::applyTheme()
 
 void PosterWallPage::onCardClicked(int id, const QPointF &scenePos)
 {
+    Q_UNUSED(id)
     Q_UNUSED(scenePos)
     if (m_view && m_view->isEditMode())
         return;
-    setExpandedCard(m_focusId == id ? -1 : id);
+    // 点击卡片现在进入视频信息界面（cardActivated 由 view 同帧发出），
+    // 不再使用旧的「就地放大」态；清掉历史展开态避免两种效果叠加。
+    setExpandedCard(-1);
 }
 
 void PosterWallPage::onBlankClicked()

@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include <QPixmap>
+#include <QRectF>
 #include <QSize>
 #include <QElapsedTimer>
 #include <QPointer>
@@ -22,6 +23,7 @@ class QVariantAnimation;
 
 namespace wall {
 class PosterWallPage;
+class VideoInfoOverlay;
 }
 
 class FoxVision : public QWidget
@@ -44,6 +46,9 @@ private:
     void SetLoginOverlay();
     // 点击左侧头像打开登录面板；期间停掉顶部栏轮询，避免抓图递归与多余开销
     void OpenLogin();
+    // 视频信息界面（Overlay，点击画布卡片后进入）
+    void SetVideoInfoOverlay();
+    void OpenVideoInfo(int id, const QRectF &contentRect);
     // 主界面背景：等比铺满后居中裁剪，不拉伸变形
     void UpdateBackground();
     // 内容区圆角裁剪：最大化/全屏时取消，正常态只裁内容，不裁外围阴影
@@ -93,6 +98,7 @@ private:
     TitleBarWidget *m_titleBar = nullptr;
     SideToolbarWidget *m_sideToolbar = nullptr;  // 左侧工具栏空白容器（Overlay，不参与布局）
     LoginOverlay *m_loginOverlay = nullptr;      // 登录 / 注册交互层（Overlay，默认隐藏）
+    wall::VideoInfoOverlay *m_videoInfoOverlay = nullptr;  // 视频信息界面（Overlay，默认隐藏）
     QTimer *m_hideDelayTimer = nullptr;  // 顶部栏隐藏延迟（避免鼠标快速移动闪烁）
     QTimer *m_hoverPollTimer = nullptr;  // 顶部栏显隐轮询定时器
     QElapsedTimer m_backdropRefreshClock; // 限制实时毛玻璃抓图频率，避免影响画布帧率
