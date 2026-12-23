@@ -10,5 +10,17 @@
         <file>image/Register/email.png</file>
         <file>image/Register/code.png</file>
         <file>image/Register/password.png</file>
+        <!-- 海报墙卡片封面测试素材：alias 统一成简短的 ASCII 资源路径。
+             原文件保留在 image/test/；其中 8000x3556 / 37MB 的 PNG 用
+             dd7_scaled.jpg（1400 长边）代替，避免可执行文件与加载内存膨胀。 -->
+        <file alias="image/test/cover01.jpg">image/test/108268932_p0_master1200.jpg</file>
+        <file alias="image/test/cover02.jpg">image/test/220B0F709F8F25A7168D4DE746380F08.jpeg</file>
+        <file alias="image/test/cover03.jpg">image/test/2A94FC2104D55D0544A18B5E80729B25.jpg</file>
+        <file alias="image/test/cover04.jpg">image/test/2ED356FFB155196D5F119FBB0A41AE5A.jpg</file>
+        <file alias="image/test/cover05.jpg">image/test/34579BB34B858EE0F4CF1A99ABE69928.jpg</file>
+        <file alias="image/test/cover06.jpg">image/test/885E0373EB47840552E703A5B971332B.jpg</file>
+        <file alias="image/test/cover07.jpg">image/test/B29400CF5559F46D35FB243E5328DF40.jpg</file>
+        <file alias="image/test/cover08.jpg">image/test/dd7_scaled.jpg</file>
+        <file alias="image/test/cover09.png">image/test/f357b284-b0cc-4937-a211-ddf7850813b1.png</file>
     </qresource>
 </RCC>

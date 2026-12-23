@@ -6,7 +6,6 @@ class QTimer;
 
 namespace wall {
 
-class FloatingToolBar;
 class PosterDataModel;
 class PosterWallScene;
 class PosterWallView;

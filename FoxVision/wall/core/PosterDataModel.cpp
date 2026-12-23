@@ -1,6 +1,7 @@
 #include "core/PosterDataModel.h"
 
 #include "core/WallLayoutEngine.h"
+#include "media/WallCoverLibrary.h"
 
 #include <QRandomGenerator>
 #include <QtMath>
@@ -97,6 +98,12 @@ PosterRecord PosterDataModel::buildRecord(int index, const QRectF &rect, CardSha
     r.artist = QString::fromUtf8(kArtists[(index * 3 + index / 11) % 16]);
     r.album  = QString::fromUtf8(kAlbums[(index * 5 + index / 9) % 10]);
     r.category = QString::fromLatin1(kCategories[seed % 4]);
+    // 分析图：左上角长期存在的类型标签，说明这张卡是"视频"还是"歌曲"。
+    r.kind     = (seed % 3 == 0) ? QStringLiteral("视频") : QStringLiteral("歌曲");
+    // folia fallbackBackground(tile.id)：按稳定哈希从封面池挑一张，允许复用；
+    // 周期回卷时同一逻辑 id 的副本会拿到同一张图，视觉不会跳变。
+    const int coverCount = qMax(1, WallCoverLibrary::instance().coverCount());
+    r.coverIndex = static_cast<int>((seed >> 9) % quint32(coverCount));
     r.year     = 2018 + static_cast<int>(seed % 9);
 
     const QChar letter = QChar(QLatin1Char('A').unicode() + static_cast<ushort>(seed % 6));

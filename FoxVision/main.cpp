@@ -7,11 +7,14 @@
 #include "LoginWidgets.h"
 #include "SideToolbar.h"
 #include "scene/PosterWallView.h"
+#include "scene/PosterCardItem.h"
 #include "core/WallCameraController.h"
 #include "core/WallLayoutEngine.h"
+#include "media/WallCoverLibrary.h"
 #include <QAbstractButton>
 #include <QApplication>
 #include <QIcon>
+#include <QImageReader>
 #include <QKeyEvent>
 #include <QTimer>
 #include <QPixmap>
@@ -239,6 +242,18 @@ int main(int argc, char *argv[])
             samplePhase = sample;
             stepper->start();
         };
+        // 渲染帧率不该决定"翻了多远"：在采样 / 截图检查点前把剩余步数
+        // 同步补齐，让每次平移都精确完成目标位移。判定因此只依赖真实
+        // 的逐帧位置序列，而不是 16ms 定时器在固定时间内跑了几步。
+        auto drain = [&]() {
+            stepper->stop();
+            while (stepsLeft > 0) {
+                cam->panByPixels(panDir);
+                if (samplePhase)
+                    samples.append(tb->x());
+                --stepsLeft;
+            }
+        };
         auto shot = [&](const QString &name) {
             w.grab().save(QDir(dir).filePath(name));
         };
@@ -256,21 +271,25 @@ int main(int argc, char *argv[])
             shot(QStringLiteral("smoke_drift_horizontal.png"));  // 跟随中，明显右移
         });
         QTimer::singleShot(1400, [&]() {
+            drain();
             xA = tb->x();
             shot(QStringLiteral("smoke_drift_offscreen.png"));   // 已越出边缘 / 从另一边回卷
             startPan(QPointF(0, 30), 20, false);                // 纯纵向
         });
         QTimer::singleShot(1850, [&]() {
+            drain();
             xB = tb->x();
             shot(QStringLiteral("smoke_drift_vertical.png"));
             startPan(QPointF(30, 30), 20, false);               // 斜向
         });
         QTimer::singleShot(2300, [&]() {
+            drain();
             xC = tb->x();
             shot(QStringLiteral("smoke_drift_diagonal.png"));
             startPan(QPointF(-30, 0), 20, false);               // 反向
         });
         QTimer::singleShot(2750, [&]() {
+            drain();
             xD = tb->x();
             shot(QStringLiteral("smoke_drift_reverse.png"));
 
@@ -314,6 +333,8 @@ int main(int argc, char *argv[])
                 out << "frames=" << samples.size()
                     << " max_visible_jump=" << maxVisibleJump
                     << " ever_invisible=" << everInvisible << "\n";
+                out << "card_paints=" << wall::PosterCardItem::paintCount()
+                    << " plate_builds=" << wall::PosterCardItem::plateBuildCount() << "\n";
                 out << "PASS_direction_no_reversal=" << directionOk << "\n";
                 out << "PASS_vertical_unchanged=" << (qAbs(xB - xA) == 0) << "\n";
                 out << "PASS_diagonal_horizontal_component=" << (qAbs(xC - xB) == 600) << "\n";
@@ -462,6 +483,75 @@ int main(int argc, char *argv[])
                 dump << r.x() << " " << r.y() << " " << r.width() << " " << r.height() << "\n";
         }
         return 0;
+    }
+
+    // 卡片封面冒烟：验证测试图片已编译进资源、Folia 尺寸阶梯 / 变体缓存生效，
+    // 且视口内每张卡片确实拿到了封面。输出截图 + 一份可复核的审计报告。
+    if (qEnvironmentVariableIsSet("FOXVISION_SMOKE_COVER")) {
+        FoxVision w;
+        w.show();
+        const QString dir = QCoreApplication::applicationDirPath();
+        QTimer::singleShot(900, [&w, dir]() {
+            // grab() 会真实触发 paint()，封面库在此时按需解码并填充卡片。
+            w.grab().save(QDir(dir).filePath(QStringLiteral("smoke_cover.png")));
+
+            int cards = 0, covered = 0, sceneCards = 0;
+            if (auto *view = w.findChild<wall::PosterWallView *>()) {
+                if (view->scene()) {
+                    for (QGraphicsItem *item : view->scene()->items()) {
+                        if (dynamic_cast<wall::PosterCardItem *>(item))
+                            ++sceneCards;
+                    }
+                }
+                // 封面是懒加载：只有真正被 paint() 绘制的视口内卡片才持有
+                // QPixmap，overscan 预建但尚未绘制的副本不应算作漏图。
+                const QList<QGraphicsItem *> visible =
+                    view->items(view->viewport()->rect());
+                for (QGraphicsItem *item : visible) {
+                    auto *card = dynamic_cast<wall::PosterCardItem *>(item);
+                    if (!card)
+                        continue;
+                    ++cards;
+                    if (card->hasCover())
+                        ++covered;
+                }
+            }
+
+            const auto &lib = wall::WallCoverLibrary::instance();
+            int readable = 0;
+            for (int i = 0; i < lib.coverCount(); ++i) {
+                QImageReader reader(lib.coverPath(i));
+                if (reader.canRead() && !reader.size().isEmpty())
+                    ++readable;
+            }
+            const bool stepsOk =
+                wall::WallCoverLibrary::resolveCoverSizeStep(100) == 256 &&
+                wall::WallCoverLibrary::resolveCoverSizeStep(300) == 512 &&
+                wall::WallCoverLibrary::resolveCoverSizeStep(700) == 1024 &&
+                wall::WallCoverLibrary::resolveCoverSizeStep(5000) == 1200;
+
+            QFile report(QDir(dir).filePath(QStringLiteral("smoke_cover_report.txt")));
+            if (report.open(QIODevice::WriteOnly | QIODevice::Text)) {
+                QTextStream out(&report);
+                out << "cover_count=" << lib.coverCount()
+                    << " readable=" << readable << "\n";
+                out << "scene_cards=" << sceneCards
+                    << " viewport_cards=" << cards << " covered=" << covered << "\n";
+                out << "decoded_variants=" << lib.decodedVariantCount()
+                    << " failed_variants=" << lib.failedVariantCount()
+                    << " cache_kb=" << lib.cacheCostKb() << "\n";
+                out << "size_steps=256,512,1024 max=1200\n";
+                out << "PASS_all_cover_resources_readable="
+                    << (readable == lib.coverCount() && readable > 0) << "\n";
+                out << "PASS_size_steps=" << stepsOk << "\n";
+                out << "PASS_all_cards_have_cover="
+                    << (cards > 0 && covered == cards) << "\n";
+                out << "PASS_no_failed_variants=" << (lib.failedVariantCount() == 0) << "\n";
+                out << "PASS_variants_cached=" << (lib.decodedVariantCount() > 0) << "\n";
+            }
+        });
+        QTimer::singleShot(1400, &a, &QCoreApplication::quit);
+        return a.exec();
     }
 
     // 冒烟测试：设置 FOXVISION_SMOKE=1 时跳过启动页，直接显示主窗口并截图后退出，

@@ -40,6 +40,11 @@ public:
     // 后续视频封面入口：传入已解码的帧即可，磁贴不负责解码和 IO。
     void setCover(const QPixmap &cover);
     void clearCover();
+    bool hasCover() const { return !m_cover.isNull(); }
+
+    // Smoke-test diagnostics (cheap counters, no production behaviour).
+    static int paintCount();
+    static int plateBuildCount();
 
     void setHovered(bool hovered, bool animated = true);
     void setExpanded(bool expanded, bool animated = true);
@@ -65,9 +70,25 @@ private:
     void animate(QPropertyAnimation *&animation, const char *property, qreal to,
                  int duration, QEasingCurve::Type curve);
 
+    // Static card layers (artwork, scrim, badge, title, artist) are composited
+    // once into m_plate at device resolution; paint() then only blits it.
+    // This mirrors folia's composited poster layer instead of re-rendering
+    // text and gradients on every camera frame (DeviceCoordinateCache is
+    // invalidated by camera translation).
+    QPixmap buildPlate(const QSize &target);
+    void drawArtwork(QPainter *painter, const QRectF &box);
+    void drawScrim(QPainter *painter, const QRectF &box);
+    void drawTypeBadge(QPainter *painter, const QRectF &box);
+    void drawTypography(QPainter *painter, const QRectF &box, qreal inset);
+    void drawFavourite(QPainter *painter, const QRectF &card, qreal inset);
+
     PosterRecord m_record;
     PosterDataModel *m_model = nullptr;
     QPixmap m_cover;
+    QPixmap m_plate;
+    QSize   m_plateFor;
+    int  m_coverStep = 0;          // size step currently held in m_cover
+    bool m_coverExternal = false;  // setCover() injected a decoded video frame
 
     int m_tileKx = 0;
     int m_tileKy = 0;

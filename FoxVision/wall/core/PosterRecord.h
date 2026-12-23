@@ -25,7 +25,9 @@ struct PosterRecord
     QString  artist;
     QString  album;
     QString  category;      // ALBUM / SINGLE / EP / LIVE
+    QString  kind;          // "歌曲" / "视频" — persistent type badge on the card
     QString  code;          // N° / catalogue label, e.g. "A-014"
+    int      coverIndex = -1; // index into WallCoverLibrary; artwork may be reused
     int      durationSec = 0;
     int      year        = 2026;
     int      trackCount  = 1;
