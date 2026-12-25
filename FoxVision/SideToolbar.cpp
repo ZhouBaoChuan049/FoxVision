@@ -7,6 +7,8 @@
 #include "core/WallLayoutEngine.h"
 
 #include <QButtonGroup>
+#include <QCoreApplication>
+#include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QImage>
@@ -18,11 +20,12 @@
 
 namespace {
 
-// 参考图标注的深灰横向渐变：2F2F33 -> 2E3235 -> 2C2F33。
-// 三档色差很小，避免出现明显色带。
-const QColor kGradientLeft (0x2F, 0x2F, 0x33);
-const QColor kGradientMid  (0x2E, 0x32, 0x35);
-const QColor kGradientRight(0x2C, 0x2F, 0x33);
+// 以 #232124 为基准的轻度横向渐变：三档都只在该色周围浮动 3 个色阶，
+// 左端略亮、中点回到基色、右端略暗，避免出现明显色带或偏色。
+//   #262428 -> #232124 -> #201E21
+const QColor kGradientLeft (0x26, 0x24, 0x28);
+const QColor kGradientMid  (0x23, 0x21, 0x24);
+const QColor kGradientRight(0x20, 0x1E, 0x21);
 
 // 顶部留出 42px：让开 32px 的顶部栏，避免浮现时盖住星形按钮。
 constexpr int kSideInset   = 10;
@@ -51,6 +54,10 @@ SideToolbarWidget::SideToolbarWidget(QWidget *parent)
 {
     setObjectName(QStringLiteral("SideToolbarWidget"));
     setAutoFillBackground(false);
+    // 整体透明度：收拢时与画布通道同步渐隐，不引入额外的宽度动画。
+    m_opacity = new QGraphicsOpacityEffect(this);
+    m_opacity->setOpacity(1.0);
+    setGraphicsEffect(m_opacity);
     m_grainTile = makeGrainTile();
     buildUi();
     // 已有可交互组件：工具栏区域内接管鼠标事件，区域外仍是画布。
@@ -93,6 +100,9 @@ void SideToolbarWidget::buildUi()
                                         SideToolButton::Style::Icon, this);
     collapse->setObjectName(QStringLiteral("toolbarCollapse"));
     collapse->setCornerRadius(11.0);
+    // 唯一的收拢入口：主窗口收到后启动「工具栏隐藏 + 两侧卡片合拢 + 书库书签滑出」。
+    connect(collapse, &QAbstractButton::clicked,
+            this, &SideToolbarWidget::collapseRequested);
     topRow->addStretch(1);
     topRow->addWidget(collapse);
     topRow->addStretch(1);
@@ -252,13 +262,64 @@ void SideToolbarWidget::syncGeometry(const QSize &contentSize)
 
 void SideToolbarWidget::applyGeometry(const QSize &contentSize)
 {
-    const int w = qMax(24, qRound(channelWidth()));
+    // channelWidth() = toolbarWidth()*zoom，而 toolbarWidth() 随通道闭合插值到 0，
+    // 所以工具栏宽度天然跟着合拢动画收窄，无需第二套宽度动画。
+    const int w = qMax(0, qRound(channelWidth()));
     const int h = qMax(0, contentSize.height());
     // 不做任何钳制：越出内容区边界就由父控件自然裁掉，实现「看不到这个窗口」。
     const QRect target(qRound(toolbarScreenX(contentSize.width())),
                        SideToolbarMetrics::Top, w, h);
     if (geometry() != target)
         setGeometry(target);   // 几何没变就跳过，避免多余重绘
+}
+
+void SideToolbarWidget::setCollapseProgress(qreal progress)
+{
+    const qreal c = qBound(0.0, progress, 1.0);
+    if (qFuzzyCompare(m_collapse, c))
+        return;
+    m_collapse = c;
+
+    if (m_opacity)
+        m_opacity->setOpacity(1.0 - c);
+
+    // 布局的 minimumSize 会阻止 QWidget 缩到 0 宽；收拢期间冻结布局，
+    // 子控件保持原位被父控件裁掉，配合整体渐隐形成干净的「合上」效果。
+    // ⚠️ 解冻不能在旧几何上直接 activate()：那时 widget 还停留在收拢/展开
+    // 动画的中间宽度，布局会按那个窄内容区重排，子控件被永久压小且整体偏左
+    // （按钮 44→39、居中偏移 10px）。必须先把几何落到最终宽度，再清空
+    // 布局缓存完整重排一次，保证展开后与收拢前逐像素一致。
+    bool restoredLayout = false;
+    if (QLayout *lay = layout()) {
+        const bool freeze = c > 0.001;
+        if (freeze && lay->isEnabled()) {
+            lay->setEnabled(false);
+        } else if (!freeze && !lay->isEnabled()) {
+            lay->setEnabled(true);
+            restoredLayout = true;
+        }
+    }
+
+    applyGeometry(m_contentSize);
+
+    if (restoredLayout) {
+        if (QLayout *lay = layout()) {
+            lay->invalidate();      // 丢弃中间宽度算出的几何缓存
+            lay->activate();        // 按最终 122 宽的内容区重排
+        }
+        // 把 activate() 排队的布局请求同帧落地，避免下一帧还停在旧几何。
+        QCoreApplication::sendPostedEvents(this, QEvent::LayoutRequest);
+    }
+
+    if (c >= 0.999) {
+        setInteractive(false);
+        hide();
+    } else {
+        if (!isVisible())
+            show();
+        raise();
+        setInteractive(true);
+    }
 }
 
 void SideToolbarWidget::setInteractive(bool enabled)

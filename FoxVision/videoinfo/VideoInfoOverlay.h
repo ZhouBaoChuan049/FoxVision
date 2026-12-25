@@ -34,6 +34,12 @@ public:
     bool isOpen() const { return m_open; }
     bool isCapturing() const { return m_capturing; }
 
+    // 过场动画起点（只读）：大封面卡在 contentWidget 坐标系里的视觉矩形、
+    // 当前倾角与完整封面。供 PlayerTransition 做「卡片 → 全屏」的连续铺展。
+    QRectF coverCardRect() const;
+    qreal coverCardTilt() const;
+    QPixmap currentCover() const;
+
     // originRect：被点击卡片在 contentWidget 坐标系里的屏幕矩形，
     // 用于「整张卡片直接从背景画布中脱离出来」的起点。
     void openFor(const VideoInfoData &data, const QPixmap &cover,

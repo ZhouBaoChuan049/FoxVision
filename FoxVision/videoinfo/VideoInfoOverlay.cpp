@@ -162,6 +162,26 @@ void VideoInfoOverlay::buildUi()
     });
 }
 
+QRectF VideoInfoOverlay::coverCardRect() const
+{
+    if (!m_coverCard)
+        return QRectF();
+    // 卡片内部还有一圈留白给旋转与阴影，过场应从真正的视觉卡片外框起，
+    // 而不是含留白的 widget 矩形，否则起点会偏大一圈。
+    const QRectF box = m_coverCard->visualCardBox();
+    return box.translated(m_coverCard->geometry().topLeft());
+}
+
+qreal VideoInfoOverlay::coverCardTilt() const
+{
+    return m_coverCard ? m_coverCard->tilt() : 0.0;
+}
+
+QPixmap VideoInfoOverlay::currentCover() const
+{
+    return m_coverCard ? m_coverCard->coverPixmap() : QPixmap();
+}
+
 QRectF VideoInfoOverlay::coverTargetRect() const
 {
     const qreal W = width();

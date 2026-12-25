@@ -2,14 +2,18 @@
 #include "ui_FoxVision.h"
 #include "TitleBar.h"
 #include "SideToolbar.h"
+#include "LibraryHandle.h"
 #include "LoginOverlay.h"
 
 #include "app/PosterWallPage.h"
 #include "core/PosterDataModel.h"
+#include "core/VideoCatalog.h"
 #include "core/WallCameraController.h"
 #include "media/WallCoverLibrary.h"
 #include "videoinfo/VideoInfoData.h"
 #include "videoinfo/VideoInfoOverlay.h"
+#include "player/PlayerPage.h"
+#include "player/PlayerTransition.h"
 
 #include <QBitmap>
 #include <QPropertyAnimation>
@@ -161,6 +165,9 @@ void FoxVision::SetUi()
     SetTopBar();
     SetLoginOverlay();
     SetVideoInfoOverlay();
+    // 播放页最后创建，activate() 时再 raise()，天然盖住其余 Overlay，
+    // 但不去 hide 它们：返回时下层视频信息界面原样露出，无需重建。
+    SetPlayerPage();
 }
 
 //主界面背景：等比缩放到铺满主界面，绘制时居中裁剪超出部分，保证图片不变形
@@ -257,7 +264,9 @@ void FoxVision::UpdateTitleBarBackdrop()
 {
     if (!m_titleBar || m_capturingBackdrop || m_draggingWindow
         || (m_loginOverlay && m_loginOverlay->isOpen())
-        || (m_videoInfoOverlay && m_videoInfoOverlay->isOpen())) {
+        || (m_videoInfoOverlay && m_videoInfoOverlay->isOpen())
+        || (m_playerTransition && m_playerTransition->isActive())
+        || (m_playerPage && m_playerPage->isActive())) {
         return;
     }
 
@@ -292,6 +301,41 @@ void FoxVision::SetSideToolbar()
         // 因此它严格占据画布预留的那一列，附近的卡片都是完整正方形。
         m_sideToolbar->setWallCamera(m_posterWall->camera());
     }
+
+    // 「书库」小书签：工具栏完全收拢隐藏后才从窗口左边缘滑出。
+    m_libraryHandle = new LibraryHandle(ui->contentWidget);
+    m_libraryHandle->syncGeometry(ui->contentWidget->size());
+
+    // 顶部收起按钮是唯一入口；点击书库书签反向展开；闭合进度逐帧同步给
+    // 工具栏做渐隐收拢；动画结束决定书签的滑入 / 滑出时机。
+    connect(m_sideToolbar, &SideToolbarWidget::collapseRequested,
+            this, &FoxVision::onToolbarCollapseRequested);
+    connect(m_libraryHandle, &LibraryHandle::clicked, this, [this]() {
+        if (!m_posterWall || !m_libraryHandle)
+            return;
+        m_libraryHandle->slideOut();
+        m_posterWall->animateChannelClosure(false);
+    });
+    connect(m_posterWall, &wall::PosterWallPage::closureChanged,
+            m_sideToolbar, &SideToolbarWidget::setCollapseProgress);
+    connect(m_posterWall, &wall::PosterWallPage::closureFinished,
+            this, [this](bool collapsed) {
+        if (!m_libraryHandle)
+            return;
+        if (collapsed)
+            m_libraryHandle->slideIn();
+        else
+            m_libraryHandle->slideOut();
+    });
+}
+
+void FoxVision::onToolbarCollapseRequested()
+{
+    if (!m_posterWall)
+        return;
+    if (m_libraryHandle)
+        m_libraryHandle->slideOut();   // 幂等：通常此时书签已隐藏
+    m_posterWall->animateChannelClosure(true);
 }
 
 // 登录 / 注册交互层：挂在 contentWidget 上，默认隐藏，不参与任何主布局。
@@ -355,7 +399,9 @@ void FoxVision::SetVideoInfoOverlay()
 void FoxVision::OpenVideoInfo(int id, const QRectF &contentRect)
 {
     if (!m_videoInfoOverlay || m_videoInfoOverlay->isOpen()
-        || (m_loginOverlay && m_loginOverlay->isOpen()))
+        || (m_loginOverlay && m_loginOverlay->isOpen())
+        || (m_playerTransition && m_playerTransition->isActive())
+        || (m_playerPage && m_playerPage->isActive()))
         return;
     const wall::PosterRecord *record = m_posterWall->model()
                                      ? m_posterWall->model()->find(id) : nullptr;
@@ -369,6 +415,7 @@ void FoxVision::OpenVideoInfo(int id, const QRectF &contentRect)
     if (m_hoverPollTimer)
         m_hoverPollTimer->stop();
 
+    m_currentCatalogIndex = record->catalogIndex;
     const wall::VideoInfoData data = wall::VideoInfoData::fromRecord(*record);
     // 大封面按设备像素长边挑一个已解码变体（Folia 的尺寸阶梯策略）。
     const int deviceEdge = qRound(qMax(contentRect.width(),
@@ -379,6 +426,119 @@ void FoxVision::OpenVideoInfo(int id, const QRectF &contentRect)
     m_capturingBackdrop = true;
     m_videoInfoOverlay->openFor(data, cover, contentRect);
     m_capturingBackdrop = false;
+}
+
+// 视频播放页面 + 过场动画装配：
+// - PlayerPage：完全空白的独立 UI 类，最终视频画面的显示区域（不承载业务逻辑）。
+// - PlayerTransition：独立过场动画组件，只管动画状态与绘制，不加载视频。
+// - PlayerControlBar：阶段四末渐显的极简控制栏。
+// 三者都挂在 contentWidget 上、不加入 contentLayout、不创建独立顶层窗口；
+// 主窗口只做装配与状态编排，播放器业务逻辑与 UI 动画逻辑保持分离。
+void FoxVision::SetPlayerPage()
+{
+    m_playerPage = new PlayerPage(ui->contentWidget);
+    m_playerPage->syncGeometry(ui->contentWidget->size());
+
+    m_playerControlBar = new PlayerControlBar(ui->contentWidget);
+    m_playerControlBar->syncGeometryBar(ui->contentWidget->size());
+
+    m_playerTransition = new PlayerTransition(ui->contentWidget);
+    m_playerTransition->syncGeometry(ui->contentWidget->size());
+
+    // 播放按钮是核心点击入口：VideoActionButton(Play)::clicked
+    //   -> VideoCoverCard::playRequested()
+    //   -> VideoInfoOverlay::playRequested(code)
+    //   -> FoxVision::OpenPlayerTransition() 启动连续过场。
+    connect(m_videoInfoOverlay, &wall::VideoInfoOverlay::playRequested,
+            this, &FoxVision::OpenPlayerTransition);
+
+    // 视频加载状态与动画状态解耦：过场组件在首帧就绪/失败时才发这两个信号，
+    // 主窗口据此决定「进入播放页」还是「返回视频信息界面」。
+    connect(m_playerTransition, &PlayerTransition::playbackReady,
+            this, &FoxVision::OnPlaybackReady);
+    connect(m_playerTransition, &PlayerTransition::returnRequested,
+            this, &FoxVision::ClosePlayerPage);
+
+    // 播放页左上角退出按钮 -> 启动与进入对称的退出过场，过场结束后回视频信息界面。
+    connect(m_playerPage, &PlayerPage::backRequested,
+            this, &FoxVision::OpenExitTransition);
+
+    // 播放页显示期间停掉顶部栏轮询，返回后恢复；其余 Overlay 一律保留
+    // （不 hide），只由播放页盖住，返回时下层视频信息界面原样露出。
+    connect(m_playerPage, &PlayerPage::deactivated, this, [this]() {
+        if (m_hoverPollTimer && !m_hoverPollTimer->isActive())
+            m_hoverPollTimer->start();
+    });
+}
+
+void FoxVision::OpenPlayerTransition()
+{
+    if (!m_playerTransition || m_playerTransition->isActive())
+        return;
+    if (!m_videoInfoOverlay || !m_videoInfoOverlay->isOpen())
+        return;
+    if (m_loginOverlay && m_loginOverlay->isOpen())
+        return;
+
+    CancelHide();
+    if (m_titleBar)
+        m_titleBar->conceal();
+    if (m_hoverPollTimer)
+        m_hoverPollTimer->stop();
+
+    // 进入过场：直接黑屏（有过程）→ 变亮（背景为该视频封面）→ 暗场 → 变黑。
+    // 不做卡片放大铺展；封面取当前视频资源套对应的完整封面。
+    QPixmap cover = m_videoInfoOverlay->currentCover();
+    if (cover.isNull())
+        cover.load(wall::VideoCatalog::at(m_currentCatalogIndex).coverPath());
+    m_playerTransition->start(cover, PlayerTransition::Mode::Enter);
+}
+
+void FoxVision::OpenExitTransition()
+{
+    if (!m_playerTransition || m_playerTransition->isActive())
+        return;
+    if (!m_playerPage || !m_playerPage->isActive())
+        return;
+
+    // 停止真实播放，但先不隐藏播放页（退出过场黑幕会盖住它，避免闪回详情层）。
+    m_playerPage->stopPlayback();
+    CancelHide();
+    if (m_titleBar)
+        m_titleBar->conceal();
+    if (m_hoverPollTimer)
+        m_hoverPollTimer->stop();
+
+    QPixmap cover(wall::VideoCatalog::at(m_currentCatalogIndex).coverPath());
+    if (cover.isNull())
+        cover = m_videoInfoOverlay ? m_videoInfoOverlay->currentCover() : QPixmap();
+    m_playerTransition->start(cover, PlayerTransition::Mode::Exit);
+    // 退出过场结束后 emit returnRequested() -> ClosePlayerPage() 回视频信息界面。
+}
+
+void FoxVision::OnPlaybackReady()
+{
+    if (!m_playerPage)
+        return;
+    m_playerPage->activate();
+    // 加载并播放当前卡片对应的真实视频（进度默认 0，总时长由媒体信号驱动）。
+    m_playerPage->loadVideo(wall::VideoCatalog::at(m_currentCatalogIndex).videoPath());
+    // 停用旧极简占位控制栏，避免与播放页真实控制条重叠。
+    if (m_playerControlBar)
+        m_playerControlBar->setReveal(0.0);
+}
+
+void FoxVision::ClosePlayerPage()
+{
+    // 返回原视频信息界面：过场 / 播放页 / 控制栏一起收起，下层详情层原样露出。
+    if (m_playerTransition && m_playerTransition->isActive())
+        m_playerTransition->cancel();
+    if (m_playerControlBar)
+        m_playerControlBar->setReveal(0.0);
+    if (m_playerPage && m_playerPage->isActive())
+        m_playerPage->deactivate();   // deactivated 信号里恢复顶部栏轮询
+    else if (m_hoverPollTimer && !m_hoverPollTimer->isActive())
+        m_hoverPollTimer->start();
 }
 
 void FoxVision::SetTopBar()
@@ -986,10 +1146,18 @@ void FoxVision::UpdateWindowState()
     UpdateBackground();
     if (m_sideToolbar)
         m_sideToolbar->syncGeometry(ui->contentWidget->size());
+    if (m_libraryHandle)
+        m_libraryHandle->syncGeometry(ui->contentWidget->size());
     if (m_loginOverlay)
         m_loginOverlay->syncGeometry(ui->contentWidget->size());
     if (m_videoInfoOverlay)
         m_videoInfoOverlay->syncGeometry(ui->contentWidget->size());
+    if (m_playerPage)
+        m_playerPage->syncGeometry(ui->contentWidget->size());
+    if (m_playerTransition)
+        m_playerTransition->syncGeometry(ui->contentWidget->size());
+    if (m_playerControlBar)
+        m_playerControlBar->syncGeometryBar(ui->contentWidget->size());
     if (m_titleBar) {
         m_titleBar->syncGeometry(ui->contentWidget->size());
         // 最大化/全屏后顶部栏是收起的，没必要在动画结束这一帧抓图+模糊。
@@ -1009,6 +1177,18 @@ bool FoxVision::eventFilter(QObject *obj, QEvent *event)
         auto *keyEvent = static_cast<QKeyEvent *>(event);
         if (keyEvent->key() == Qt::Key_Escape) {
             m_loginOverlay->closePanel();
+            return true;
+        }
+    }
+
+    // 过场动画 / 播放页激活时 Esc 优先返回原视频信息界面：此时详情层仍
+    // isOpen()，若不先拦截会被下面的详情 Esc 分支 closePanel() 直接关掉详情。
+    const bool playerActive = (m_playerTransition && m_playerTransition->isActive())
+                            || (m_playerPage && m_playerPage->isActive());
+    if (playerActive && event->type() == QEvent::KeyPress) {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        if (keyEvent->key() == Qt::Key_Escape) {
+            ClosePlayerPage();
             return true;
         }
     }
@@ -1040,10 +1220,18 @@ bool FoxVision::eventFilter(QObject *obj, QEvent *event)
                 UpdateBackground();
                 if (m_sideToolbar)
                     m_sideToolbar->syncGeometry(ui->contentWidget->size());
+                if (m_libraryHandle)
+                    m_libraryHandle->syncGeometry(ui->contentWidget->size());
                 if (m_loginOverlay)
                     m_loginOverlay->syncGeometry(ui->contentWidget->size());
                 if (m_videoInfoOverlay)
                     m_videoInfoOverlay->syncGeometry(ui->contentWidget->size());
+                if (m_playerPage)
+                    m_playerPage->syncGeometry(ui->contentWidget->size());
+                if (m_playerTransition)
+                    m_playerTransition->syncGeometry(ui->contentWidget->size());
+                if (m_playerControlBar)
+                    m_playerControlBar->syncGeometryBar(ui->contentWidget->size());
                 if (m_titleBar) {
                     // 快照抓图期间跳过顶部栏采样，避免 grab() 递归。
                     const bool capturing = (m_loginOverlay && m_loginOverlay->isCapturing())
@@ -1117,10 +1305,18 @@ void FoxVision::resizeEvent(QResizeEvent *event)
     UpdateBackground();
     if (m_sideToolbar)
         m_sideToolbar->syncGeometry(ui->contentWidget->size());
+    if (m_libraryHandle)
+        m_libraryHandle->syncGeometry(ui->contentWidget->size());
     if (m_loginOverlay)
         m_loginOverlay->syncGeometry(ui->contentWidget->size());
     if (m_videoInfoOverlay)
         m_videoInfoOverlay->syncGeometry(ui->contentWidget->size());
+    if (m_playerPage)
+        m_playerPage->syncGeometry(ui->contentWidget->size());
+    if (m_playerTransition)
+        m_playerTransition->syncGeometry(ui->contentWidget->size());
+    if (m_playerControlBar)
+        m_playerControlBar->syncGeometryBar(ui->contentWidget->size());
     if (m_titleBar) {
         UpdateTitleBarBackdrop();
         m_titleBar->syncGeometry(ui->contentWidget->size());

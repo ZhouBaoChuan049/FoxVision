@@ -31,18 +31,21 @@ constexpr qreal kBadgeInset  = 22.0;
 int g_paintCount = 0;
 int g_plateBuildCount = 0;
 
+// 返回把 alpha 替换后的颜色副本。
 QColor withAlpha(QColor color, int alpha)
 {
     color.setAlpha(alpha);
     return color;
 }
 
+// 返回纸白色（暖白 #F7F4EE）带指定透明度，用于卡片文字与描边。
 QColor paperWhite(int alpha = 255)
 {
     return QColor(int(kPaperWhiteR), int(kPaperWhiteG), int(kPaperWhiteB), alpha);
 }
 
 // 真实绘制的矢量五角星，不用 Unicode 字形冒充图标（impeccable craft floor）。
+// 在 box 内以交替外/内半径连 10 个点构成五角星路径。
 QPainterPath starPath(const QRectF &box)
 {
     constexpr qreal kPi = 3.14159265358979323846;
@@ -67,6 +70,9 @@ QPainterPath starPath(const QRectF &box)
 
 } // namespace
 
+// 构造：保存记录与模型指针，启用扩展样式选项、关闭自身 hover/鼠标接收
+// （悬停交由 PosterWallView 按真实鼠标移动驱动，避免画布从指针下经过时误触），
+// 设设备坐标缓存、初始位置为记录左上角、z=1，并连主题变更信号刷新。
 PosterCardItem::PosterCardItem(const PosterRecord &record, PosterDataModel *model,
                                QGraphicsItem *parent)
     : QGraphicsObject(parent)
@@ -86,12 +92,14 @@ PosterCardItem::PosterCardItem(const PosterRecord &record, PosterDataModel *mode
     });
 }
 
+// 包围盒：卡片本体矩形四周各外扩 kBoundMargin，容纳悬停外扩与描边。
 QRectF PosterCardItem::boundingRect() const
 {
     return cardRect().adjusted(-kBoundMargin, -kBoundMargin,
                                kBoundMargin, kBoundMargin);
 }
 
+// 命中形状：精确的卡片本体矩形（不含外扩留白）。
 QPainterPath PosterCardItem::shape() const
 {
     QPainterPath path;
@@ -99,6 +107,8 @@ QPainterPath PosterCardItem::shape() const
     return path;
 }
 
+// 注入外部已解码的封面帧：标记 m_coverExternal=true（不再被封面库覆盖/升级），
+// 清掉静态贴片并刷新。
 void PosterCardItem::setCover(const QPixmap &cover)
 {
     // 外部注入的已解码视频帧优先，不再被封面库覆盖或升级。
@@ -110,6 +120,7 @@ void PosterCardItem::setCover(const QPixmap &cover)
     update();
 }
 
+// 清除外部封面，复位外部标记与阶梯，清掉贴片并刷新。
 void PosterCardItem::clearCover()
 {
     m_cover = QPixmap();
@@ -120,6 +131,7 @@ void PosterCardItem::clearCover()
     update();
 }
 
+// 设置周期副本索引与偏移，并把图形项位置放到「基准左上角 + 周期偏移」。
 void PosterCardItem::setTileIndex(int kx, int ky, const QPointF &offset)
 {
     m_tileKx = kx;
@@ -128,6 +140,8 @@ void PosterCardItem::setTileIndex(int kx, int ky, const QPointF &offset)
     setPos(m_record.rect.topLeft() + m_tileOffset);
 }
 
+// 从模型同步本 id 的最新记录：尺寸变化时先 prepareGeometryChange，
+// 覆盖 m_record、让贴片失效，并保留周期偏移重设位置。
 void PosterCardItem::syncFromModel()
 {
     if (!m_model)
@@ -148,6 +162,8 @@ void PosterCardItem::syncFromModel()
     update();
 }
 
+// 惰性创建并启动一个 QPropertyAnimation：首次调用时新建绑定 property 的动画，
+// 之后复用；每次 stop 后重设时长/缓动/终点并 start，不会并发动画打架。
 void PosterCardItem::animate(QPropertyAnimation *&animation, const char *property,
                              qreal to, int duration, QEasingCurve::Type curve)
 {
@@ -162,6 +178,8 @@ void PosterCardItem::animate(QPropertyAnimation *&animation, const char *propert
     animation->start();
 }
 
+// 四个 Q_PROPERTY 的 WRITE：由动画逐帧写入对应进度并触发重绘；
+// setExpandProgress 还按展开态调整 z 值使展开卡片浮在上层。
 void PosterCardItem::setHoverProgress(qreal value)
 {
     m_hover = value;
@@ -187,6 +205,7 @@ void PosterCardItem::setDimProgress(qreal value)
     update();
 }
 
+// 悬停态切换：140ms OutCubic 驱动 hoverProgress 0↔1（只驱动外扩与星标，绝不升级封面）。
 void PosterCardItem::setHovered(bool hovered, bool animated)
 {
     if (m_hovered == hovered)
@@ -197,6 +216,8 @@ void PosterCardItem::setHovered(bool hovered, bool animated)
             animated ? 140 : 0, QEasingCurve::OutCubic);
 }
 
+// 展开态切换：180ms OutCubic 驱动 expandProgress；只在真正展开时调封面库 prewarm，
+// 而 hover 不预热（对应 folia prewarmWallPosterArtwork 规则）。
 void PosterCardItem::setExpanded(bool expanded, bool animated)
 {
     if (m_expanded == expanded && qFuzzyCompare(m_expand, expanded ? 1.0 : 0.0))
@@ -212,21 +233,26 @@ void PosterCardItem::setExpanded(bool expanded, bool animated)
             animated ? 180 : 0, QEasingCurve::OutCubic);
 }
 
+// 选中态切换：160ms OutCubic 驱动 selectionProgress 0↔1，加亮发丝线。
 void PosterCardItem::setSelected(bool selected, bool animated)
 {
     animate(m_selectionAnim, "selectionProgress", selected ? 1.0 : 0.0,
             animated ? 160 : 0, QEasingCurve::OutCubic);
 }
 
+// 压暗态切换：180ms OutCubic 驱动 dimProgress 0↔1，paint 时降低整体不透明度。
 void PosterCardItem::setDimmed(bool dimmed, bool animated)
 {
     animate(m_dimAnim, "dimProgress", dimmed ? 1.0 : 0.0,
             animated ? 180 : 0, QEasingCurve::OutCubic);
 }
 
+// 冒烟诊断：返回 paint / buildPlate 累计调用次数。
 int PosterCardItem::paintCount() { return g_paintCount; }
 int PosterCardItem::plateBuildCount() { return g_plateBuildCount; }
 
+// 把静态层合成到一张 RGB32 不透明贴片：先填深底，有封面时依次绘封面、
+// 底部渐变遮罩、左上角类型标签、标题与作者。RGB32 让逐帧贴图走快速 blit 分支。
 QPixmap PosterCardItem::buildPlate(const QSize &target)
 {
     ++g_plateBuildCount;
@@ -252,6 +278,8 @@ QPixmap PosterCardItem::buildPlate(const QSize &target)
     return QPixmap::fromImage(image);
 }
 
+// 绘制封面：计算等比居中裁剪的 source 矩形（background-size: cover 语义），
+// 不拉伸变形，再高质量缩放到 box。
 void PosterCardItem::drawArtwork(QPainter *painter, const QRectF &box)
 {
     if (m_cover.isNull())
@@ -273,6 +301,8 @@ void PosterCardItem::drawArtwork(QPainter *painter, const QRectF &box)
     painter->drawPixmap(box, m_cover, source);
 }
 
+// 底部渐深遮罩：从卡片 42% 高度处 alpha=0 渐变到底部 alpha=190，
+// 保证标题/作者在任何封面图上都满足对比度要求（>=4.5:1）。
 void PosterCardItem::drawScrim(QPainter *painter, const QRectF &card)
 {
     // 底部渐深遮罩，保证标题 / 作者在任何图片上都有足够对比度。
@@ -283,6 +313,8 @@ void PosterCardItem::drawScrim(QPainter *painter, const QRectF &card)
     painter->fillRect(card, gradient);
 }
 
+// 绘制左上角类型标签（"歌曲"/"视频"）：64x42 物理像素、距上/左各 22、直角无圆角，
+// 半透明深底 + 发丝描边 + 纸白居中文字。kind 为空时跳过。
 void PosterCardItem::drawTypeBadge(QPainter *painter, const QRectF &box)
 {
     if (m_record.kind.isEmpty())
@@ -303,6 +335,8 @@ void PosterCardItem::drawTypeBadge(QPainter *painter, const QRectF &box)
     painter->restore();
 }
 
+// 绘制底部标题与作者：字号按卡片高度自适应，过长用 elidedText 省略号裁切；
+// 作者在下、标题在上，左对齐于 inset 处。两者都空时直接返回。
 void PosterCardItem::drawTypography(QPainter *painter, const QRectF &card, qreal inset)
 {
     if (m_record.title.isEmpty() && m_record.artist.isEmpty())
@@ -336,6 +370,8 @@ void PosterCardItem::drawTypography(QPainter *painter, const QRectF &card, qreal
     painter->restore();
 }
 
+// 绘制右上角收藏星标：仅 hover 时按 m_hover 淡入（长期不占位）；
+// 圆角深底 + 矢量五角星，favourite 为真时实心填充，否则空心描边。
 void PosterCardItem::drawFavourite(QPainter *painter, const QRectF &card, qreal inset)
 {
     if (m_hover <= 0.01)
@@ -359,6 +395,11 @@ void PosterCardItem::drawFavourite(QPainter *painter, const QRectF &card, qreal 
     painter->restore();
 }
 
+// 逐帧绘制（热路径）：
+//   1. 取相机缩放（不含 hover 外扩）算目标封面阶梯，必要时向封面库取一次；
+//   2. 静态层 m_plate 只在阶梯/尺寸变化时合成一次，逐帧只 1:1 贴图；
+//   3. 关掉 SmoothPixmapTransform、不设 clipRect 以走光栅快速分支；
+//   4. 绘发丝线边框（按 hover/selection/expand 调透明度）与 hover 星标。
 void PosterCardItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *)
 {
     const QRectF card = cardRect();

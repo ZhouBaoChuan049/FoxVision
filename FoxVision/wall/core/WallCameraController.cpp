@@ -10,6 +10,7 @@ namespace wall {
 namespace {
 constexpr qreal kMaxGlideVelocity = 3000.0; // px/s，避免一次甩动把整面墙掠过去
 
+// 线性插值标量 / 点，供 animateViewTo 在起止值之间过渡。
 qreal lerp(qreal a, qreal b, qreal t) { return a + (b - a) * t; }
 QPointF lerp(const QPointF &a, const QPointF &b, qreal t)
 {
@@ -17,6 +18,7 @@ QPointF lerp(const QPointF &a, const QPointF &b, qreal t)
 }
 } // namespace
 
+// 构造相机：保存 view 指针，配置 16ms 精确定时器并连到惯性回调 onGlideTick。
 WallCameraController::WallCameraController(QGraphicsView *view, QObject *parent)
     : QObject(parent)
     , m_view(view)
@@ -28,11 +30,13 @@ WallCameraController::WallCameraController(QGraphicsView *view, QObject *parent)
 
 WallCameraController::~WallCameraController() = default;
 
+// 当前缩放倍率：直接取 view 变换矩阵的 m11（水平缩放因子）；无 view 返回 1。
 qreal WallCameraController::zoom() const
 {
     return m_view ? m_view->transform().m11() : 1.0;
 }
 
+// 相机中心：把视口矩形中心映射回场景坐标，得到"玻璃中心正对世界的哪一点"。
 QPointF WallCameraController::center() const
 {
     if (!m_view || !m_view->viewport())
@@ -40,6 +44,8 @@ QPointF WallCameraController::center() const
     return m_view->mapToScene(m_view->viewport()->rect().center());
 }
 
+// 可见场景矩形：把视口矩形四角映射回场景求包围盒；
+// marginFactor>0 时按宽高比例向四周扩张，供场景裁剪时多留一圈缓冲。
 QRectF WallCameraController::visibleSceneRect(qreal marginFactor) const
 {
     if (!m_view || !m_view->viewport())
@@ -53,16 +59,19 @@ QRectF WallCameraController::visibleSceneRect(qreal marginFactor) const
     return base.adjusted(-mx, -my, mx, my);
 }
 
+// 返回视口尺寸（设备像素）；无 view 返回空 QSize。
 QSize WallCameraController::viewportSize() const
 {
     return (m_view && m_view->viewport()) ? m_view->viewport()->size() : QSize();
 }
 
+// 场景坐标 -> 视口坐标（mapFromScene）。
 QPointF WallCameraController::sceneToViewport(const QPointF &scenePos) const
 {
     return m_view ? m_view->mapFromScene(scenePos) : QPointF();
 }
 
+// 视口坐标 -> 场景坐标（mapToScene）。
 QPointF WallCameraController::viewportToScene(const QPointF &viewportPos) const
 {
     return m_view ? m_view->mapToScene(viewportPos.toPoint()) : QPointF();
@@ -74,6 +83,9 @@ QPointF WallCameraController::viewportToScene(const QPointF &viewportPos) const
 // verified by the calibration probe in CameraProbe (see README). All camera
 // motion funnels through here so there is exactly one place to get it right.
 // ---------------------------------------------------------------------------
+// 唯一平移原语：把场景内容平移 sceneDelta（QGraphicsView::translate，
+// 语义为使 center() 变为 center()-sceneDelta）。所有相机移动都汇经此处，
+// 保证符号约定只需在一处校准。
 void WallCameraController::translateContent(const QPointF &sceneDelta)
 {
     if (sceneDelta.isNull() || !m_view)
@@ -81,6 +93,9 @@ void WallCameraController::translateContent(const QPointF &sceneDelta)
     m_view->translate(sceneDelta.x(), sceneDelta.y());
 }
 
+// 真实拖动 / 惯性入口：把视口像素位移 delta 除以 zoom 换成场景位移，
+// 经 translateContent 让内容跟随光标，然后回卷周期并通知 viewChanged。
+// 除以 zoom 保证在任意缩放下拖动 1 像素光标，内容都跟 1 像素。
 void WallCameraController::panByPixels(const QPointF &delta)
 {
     if (delta.isNull())
@@ -91,6 +106,8 @@ void WallCameraController::panByPixels(const QPointF &delta)
     notifyChanged();
 }
 
+// 程序化定位：把当前中心搬到 sceneCenter（平移差 = 当前中心 - 目标中心），
+// 随后回卷并通知。
 void WallCameraController::setCenter(const QPointF &sceneCenter)
 {
     const QPointF delta = center() - sceneCenter;
@@ -99,6 +116,7 @@ void WallCameraController::setCenter(const QPointF &sceneCenter)
     notifyChanged();
 }
 
+// 返回视口中心像素坐标（宽/2, 高/2），供缩放锚点与动画居中计算。
 QPointF WallCameraController::viewportCenterPx() const
 {
     if (!m_view || !m_view->viewport())
@@ -108,11 +126,12 @@ QPointF WallCameraController::viewportCenterPx() const
 }
 
 // ---------------------------------------------------------------------------
-// Zoom primitive
-// QGraphicsView::scale() re-anchors the scene by the internal scroll offsets,
-// so we re-place the anchor explicitly: coarse centring via centerOn(), then a
-// sub-pixel correction through the translation primitive.
+// 缩放原语
+// QGraphicsView::scale() 会按内部滚动偏移重新锚定场景，所以这里显式重放锚点：
+// 先记录锚点对应的场景坐标，缩放后用 centerOn() 粗定位，再用 translateContent()
+// 做亚像素修正，从而保证 viewportAnchor 下的场景点在缩放前后位置不变。
 // ---------------------------------------------------------------------------
+// 把缩放设为 newZoom（钳制到 [minZoom,maxZoom]）并保持 viewportAnchor 不动。
 void WallCameraController::setZoomKeepAnchor(qreal newZoom, const QPointF &viewportAnchor)
 {
     if (!m_view)
@@ -133,6 +152,8 @@ void WallCameraController::setZoomKeepAnchor(qreal newZoom, const QPointF &viewp
     translateContent(center() - targetCenter);
 }
 
+// 以 viewportAnchor 为锚点，把当前 zoom 乘以 factor 倍（滚轮即时缩放），
+// 钳制到缩放范围；变化足够大时才执行缩放、回卷并通知。
 void WallCameraController::zoomAt(qreal factor, const QPointF &viewportAnchor)
 {
     if (!m_view || factor <= 0.0)
@@ -146,6 +167,8 @@ void WallCameraController::zoomAt(qreal factor, const QPointF &viewportAnchor)
     notifyChanged();
 }
 
+// 240ms OutCubic 平滑缩放到 targetZoom，锚点不动；每帧经 setZoomKeepAnchor +
+// wrapToPeriod + notifyChanged 更新，动画结束清理 m_anim（避免并发动画打架）。
 void WallCameraController::animateZoomTo(qreal targetZoom, const QPointF &viewportAnchor)
 {
     const qreal from = zoom();
@@ -184,12 +207,15 @@ void WallCameraController::animateZoomTo(qreal targetZoom, const QPointF &viewpo
     anim->start();
 }
 
+// 按整数档位缩放：倍率 = 1.22^steps，以视口中心为锚点平滑过渡（工具栏 +/- 用）。
 void WallCameraController::zoomToStep(int steps)
 {
     const qreal factor = qPow(1.22, steps);
     animateZoomTo(zoom() * factor, m_view->viewport()->rect().center());
 }
 
+// 460ms InOutCubic 动画：把中心从 fromCenter 插值到 sceneCenter、缩放从 fromZoom
+// 插值到 targetZoom；每帧先按视口中心锚定缩放，再平移到插值中心，最后回卷通知。
 void WallCameraController::animateViewTo(const QPointF &sceneCenter, qreal targetZoom)
 {
     const QPointF fromCenter = center();
@@ -232,13 +258,16 @@ void WallCameraController::animateViewTo(const QPointF &sceneCenter, qreal targe
 }
 
 // ---------------------------------------------------------------------------
-// Inertia
+// 惯性滑行（松手后按指数衰减速度继续平移）
 // ---------------------------------------------------------------------------
+// 设置阻尼系数，钳制到 [0.6, 12.0]（越大停得越快）。
 void WallCameraController::setFriction(qreal friction)
 {
     m_friction = qBound(0.6, friction, 12.0);
 }
 
+// 投掷起手：设置初速度（钳制到 ±kMaxGlideVelocity）；速度太小则直接停滑，
+// 否则重启惯性计时器并发 glidingChanged(true)。
 void WallCameraController::setVelocity(const QPointF &pixelsPerSecond)
 {
     m_velocity = QPointF(qBound(-kMaxGlideVelocity, pixelsPerSecond.x(), kMaxGlideVelocity),
@@ -254,6 +283,7 @@ void WallCameraController::setVelocity(const QPointF &pixelsPerSecond)
     }
 }
 
+// 停止惯性：停定时器、清零速度并发 glidingChanged(false)；已停止则直接返回。
 void WallCameraController::stopGlide()
 {
     if (!m_glideTimer.isActive())
@@ -263,6 +293,8 @@ void WallCameraController::stopGlide()
     emit glidingChanged(false);
 }
 
+// 惯性每帧回调：用真实经过时间 dt 平移 velocity*dt，再按 exp(-friction*dt)
+// 做帧率无关的指数衰减；速度低于阈值或疑似卡住时收尾停滑。dt 上限 0.05s 防止长卡顿积分爆炸。
 void WallCameraController::onGlideTick()
 {
     if (!m_glideClock.isValid()) {
@@ -298,6 +330,7 @@ void WallCameraController::onGlideTick()
 }
 
 // ---------------------------------------------------------------------------
+// 兼容旧接口：仅保存边界并触发一次回卷/通知，不再用于钳制相机（无限画布无边界）。
 void WallCameraController::setSceneBounds(const QRectF &bounds)
 {
     m_bounds = bounds;
@@ -305,6 +338,8 @@ void WallCameraController::setSceneBounds(const QRectF &bounds)
     notifyChanged();
 }
 
+// 设置平铺周期与原点：相机与场景必须共用同一组值。
+// 通道合拢动画会随周期缩短而用新周期调用本方法，保持回卷判定与场景平铺严格一致。
 void WallCameraController::setPeriod(const QSizeF &period, const QPointF &origin)
 {
     m_period = period;
@@ -318,6 +353,11 @@ void WallCameraController::setPeriod(const QSizeF &period, const QPointF &origin
 // 拉回 [origin, origin+period) 时平移 k*period 即可。
 // 场景按同一周期平铺了完全相同的副本，平移整数个周期后画面逐像素一致，
 // 因此用户不会察觉到这次跳变，可以一直往任意方向翻阅下去。
+// 无限循环的核心：把相机中心按周期取模回卷到 [origin, origin+period)。
+// 因 translateContent(d) 使 center() 变为 center()-d，故平移 k*period 即可把
+// 中心拉回基准周期；场景按同一周期平铺了完全相同的副本，平移整数个周期后画面
+// 逐像素一致，用户察觉不到跳变，可一直往任意方向翻阅。回卷后发 wrapped() 让
+// 场景同帧重建副本防空洞。
 void WallCameraController::wrapToPeriod()
 {
     if (!m_view || m_period.isEmpty())
@@ -337,6 +377,7 @@ void WallCameraController::wrapToPeriod()
     emit wrapped();
 }
 
+// 统一发出 viewChanged() 信号，通知所有相机消费者（场景、工具栏、顶部栏毛玻璃）刷新。
 void WallCameraController::notifyChanged()
 {
     emit viewChanged();

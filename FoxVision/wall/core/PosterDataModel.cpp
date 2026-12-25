@@ -1,5 +1,6 @@
 #include "core/PosterDataModel.h"
 
+#include "core/VideoCatalog.h"
 #include "core/WallLayoutEngine.h"
 #include "media/WallCoverLibrary.h"
 
@@ -10,44 +11,18 @@ namespace wall {
 
 namespace {
 
-const char *const kArtists[] = {
-    "Aurora Lane", "夜航船", "Kaito Mori", "Lumen", "陈小满", "Neon Fields",
-    "Hikari", "Sora & The Tide", "Low Tide Club", "柏林雾", "November Kids",
-    "Vela", "Slow Weather", "南屿", "Paper Atlas", "The Quiet Hours"
-};
-
-const char *const kTitles[] = {
-    "Glass Horizon", "潮汐之间", "Midnight Transit", "Paper Moons", "南方以南",
-    "Slow Orbit", "霓虹渡口", "Velvet Static", "Sea of Signals", "凌晨四点的雾",
-    "Analog Hearts", "Quiet Machines", "Blue Hour", "回声走廊", "Concrete Garden",
-    "Silver Rain", "Soft Landing", "Half Light", "山与海", "Neon Cathedral",
-    "Drift", "Winter Signal", "Parallel", "落日之前", "Satellite Lullaby"
-};
-
-const char *const kAlbums[] = {
-    "Nocturne", "Bravais", "Ocean Floor", "Field Notes", "深蓝纪", "Lattice",
-    "Northbound", "Sea Glass", "Slow Cinema", "Paper Rooms"
-};
-
-const char *const kCategories[] = { "ALBUM", "SINGLE", "EP", "LIVE" };
-
-QString suffixedTitle(const QString &base, quint32 seed)
-{
-    switch (seed % 7) {
-    case 0:  return base + QStringLiteral(" (Live)");
-    case 1:  return base + QStringLiteral(" — Reprise");
-    case 2:  return base + QStringLiteral(" (Remastered)");
-    default: return base;
-    }
-}
+// 与封面文件名「曲名.曲师.png」及介绍信息样本.txt 一一对应的 9 套资源，
+// 全部来自 VideoCatalog；768 张卡片按稳定索引复用它们，不再有任何自编标题/作者/介绍。
 
 } // namespace
 
+// 构造空模型；所有数据在 generateDemoLibrary() 中填充。
 PosterDataModel::PosterDataModel(QObject *parent)
     : QObject(parent)
 {
 }
 
+// 清空模型：清理记录、id 索引、原始矩形、包围盒，并复位播放/选中状态。
 void PosterDataModel::clear()
 {
     m_records.clear();
@@ -58,6 +33,12 @@ void PosterDataModel::clear()
     m_selectedId  = -1;
 }
 
+// 生成卡片库：
+//   1. clear() 先清空旧数据；
+//   2. 调用 WallLayoutEngine::buildBravais() 生成至少 12 张卡的世界坐标与形状；
+//   3. 逐张用 buildRecord() 填真实资源元信息，建立 id->下标索引；
+//   4. 记录原始矩形并求世界包围盒；
+//   5. 发 libraryReset() 通知场景重建卡片图形项。
 void PosterDataModel::generateDemoLibrary(int targetCount)
 {
     clear();
@@ -83,6 +64,11 @@ void PosterDataModel::generateDemoLibrary(int targetCount)
     emit libraryReset();
 }
 
+// 由 index 稳定派生一张完整的 PosterRecord：
+// 用 VideoCatalog::indexForCard() 把卡片映射到 0..8 的某一套 Phigros 资源，
+// 标题/作者/章节/编号/时长/封面全部取自该套资源，允许多个卡片复用同一套。
+// 因为完全由 index 决定而无随机数，所以任意次重建、以及周期回卷产生的同一
+// 逻辑 id 副本都得到完全一致的内容，不会跳变。
 PosterRecord PosterDataModel::buildRecord(int index, const QRectF &rect, CardShape shape) const
 {
     const quint32 seed = static_cast<quint32>(index) * 2654435761u + 0x9E3779B9u;
@@ -94,28 +80,27 @@ PosterRecord PosterDataModel::buildRecord(int index, const QRectF &rect, CardSha
     r.seed   = seed;
     // 不再给卡片分配强调色：Folia 空画框只有中性发丝线。
 
-    r.title  = suffixedTitle(QString::fromUtf8(kTitles[(index * 7 + index / 5) % 25]), seed);
-    r.artist = QString::fromUtf8(kArtists[(index * 3 + index / 11) % 16]);
-    r.album  = QString::fromUtf8(kAlbums[(index * 5 + index / 9) % 10]);
-    r.category = QString::fromLatin1(kCategories[seed % 4]);
-    // 分析图：左上角长期存在的类型标签，说明这张卡是"视频"还是"歌曲"。
-    r.kind     = (seed % 3 == 0) ? QStringLiteral("视频") : QStringLiteral("歌曲");
-    // folia fallbackBackground(tile.id)：按稳定哈希从封面池挑一张，允许复用；
-    // 周期回卷时同一逻辑 id 的副本会拿到同一张图，视觉不会跳变。
-    const int coverCount = qMax(1, WallCoverLibrary::instance().coverCount());
-    r.coverIndex = static_cast<int>((seed >> 9) % quint32(coverCount));
-    r.year     = 2018 + static_cast<int>(seed % 9);
+    const int catalogIndex = VideoCatalog::indexForCard(index);
+    const VideoEntry &entry = VideoCatalog::at(catalogIndex);
+    r.catalogIndex = catalogIndex;
+    r.coverIndex   = catalogIndex;   // 9 张封面与 9 套资源一一对应
+    r.title        = entry.title;
+    r.artist       = entry.artist;
+    r.album        = entry.chapter;  // 章节放在 album 字段供详情读取
+    r.category     = QStringLiteral("MAIN STORY");
+    r.kind         = QStringLiteral("视频");
+    r.durationSec  = entry.durationSec;
+    r.year         = 2026;
+    r.trackCount   = 1;
+    r.favourite    = (seed % 9) == 0;
 
-    const QChar letter = QChar(QLatin1Char('A').unicode() + static_cast<ushort>(seed % 6));
+    const QChar letter = QChar(QLatin1Char('A').unicode() + static_cast<ushort>(catalogIndex));
     r.code = QStringLiteral("%1-%2").arg(letter).arg(index + 1, 3, 10, QLatin1Char('0'));
-
-    r.durationSec = 148 + static_cast<int>((seed >> 3) % 232);
-    r.trackCount  = 1 + static_cast<int>((seed >> 7) % 11);
-    r.favourite   = (seed % 9) == 0;
 
     return r;
 }
 
+// 按逻辑 id 查找记录指针；id 不存在或下标越界时返回 nullptr。
 const PosterRecord *PosterDataModel::find(int id) const
 {
     const int index = m_idToIndex.value(id, -1);
@@ -124,11 +109,14 @@ const PosterRecord *PosterDataModel::find(int id) const
     return &m_records.at(index);
 }
 
+// 按逻辑 id 返回数组下标；不存在返回 -1。
 int PosterDataModel::indexOf(int id) const
 {
     return m_idToIndex.value(id, -1);
 }
 
+// 视口裁剪核心：线性扫描全部记录，返回世界矩形 worldRect 与卡片 rect 相交的 id 列表。
+// ~800 条记录的扫描只需几十微秒，且无需额外空间索引，编辑坐标时不会出现索引失效。
 QVector<int> PosterDataModel::idsIntersecting(const QRectF &worldRect) const
 {
     QVector<int> out;
@@ -142,6 +130,8 @@ QVector<int> PosterDataModel::idsIntersecting(const QRectF &worldRect) const
     return out;
 }
 
+// 编辑单张卡片位置：把左上角移到 topLeft（尺寸不变），更新世界包围盒并发 geometryChanged。
+// id 不存在或位置没变时直接返回，避免无谓的信号与场景刷新。
 void PosterDataModel::setWorldPosition(int id, const QPointF &topLeft)
 {
     const int index = indexOf(id);
@@ -157,6 +147,7 @@ void PosterDataModel::setWorldPosition(int id, const QPointF &topLeft)
     emit geometryChanged(id);
 }
 
+// 导出全部卡片当前左上角坐标 {id -> topLeft}，供 WallEditStore 序列化保存。
 QHash<int, QPointF> PosterDataModel::worldPositions() const
 {
     QHash<int, QPointF> out;
@@ -166,6 +157,8 @@ QHash<int, QPointF> PosterDataModel::worldPositions() const
     return out;
 }
 
+// 批量套用已保存的编辑坐标：只覆盖 positions 中出现的 id，重算包围盒后发 libraryReset。
+// 启动时由 PosterWallPage 从 WallEditStore::load() 读到后调用。
 void PosterDataModel::applyWorldPositions(const QHash<int, QPointF> &positions)
 {
     if (positions.isEmpty())
@@ -181,6 +174,8 @@ void PosterDataModel::applyWorldPositions(const QHash<int, QPointF> &positions)
     emit libraryReset();
 }
 
+// 布局复位：把所有卡片 rect 还原为 generateDemoLibrary 时的原始矩形，
+// 重算包围盒并发 libraryReset()（不自动清 WallEditStore，需外部一并处理）。
 void PosterDataModel::resetLayout()
 {
     for (int i = 0; i < m_records.size() && i < m_originalRects.size(); ++i) {
@@ -191,11 +186,14 @@ void PosterDataModel::resetLayout()
     emit libraryReset();
 }
 
+// 切换播放态：再次点击当前播放卡片则置 -1 取消，否则切换到该 id。
 void PosterDataModel::togglePlaying(int id)
 {
     setPlayingId(m_playingId == id ? -1 : id);
 }
 
+// 设置播放卡片 id：值未变或 id 非法（>=0 但不存在）时忽略；否则记录旧值、
+// 更新 m_playingId 并发 playingChanged(previous, current)。
 void PosterDataModel::setPlayingId(int id)
 {
     if (id == m_playingId)
@@ -208,6 +206,8 @@ void PosterDataModel::setPlayingId(int id)
     emit playingChanged(previous, m_playingId);
 }
 
+// 设置选中卡片 id：值未变或 id 非法时忽略；否则记录旧值、
+// 更新 m_selectedId 并发 selectionChanged(previous, current)。
 void PosterDataModel::setSelectedId(int id)
 {
     if (id == m_selectedId)

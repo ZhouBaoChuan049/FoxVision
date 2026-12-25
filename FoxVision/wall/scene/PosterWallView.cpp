@@ -12,6 +12,12 @@
 
 namespace wall {
 
+// 构造视口：所有 QGraphicsView 自带行为都关掉，把变换与滚动完全交给相机。
+//   NoFrame / ScrollBarAlwaysOff：无边框无滚动条；
+//   NoDrag / NoAnchor / NoAnchor：禁用内建拖拽与锚点，避免和相机变换打架；
+//   FullViewportUpdate：相机移动时整屏重绘更快（少一层区域计算）；
+//   DontSavePainterState / DontAdjustForAntialiasing：减少每帧状态开销；
+//   WA_OpaquePaintEvent：由场景 drawBackground 铺满底色，无需 Qt 擦背景。
 PosterWallView::PosterWallView(QWidget *parent)
     : QGraphicsView(parent)
 {
@@ -36,6 +42,8 @@ PosterWallView::PosterWallView(QWidget *parent)
     m_camera = new WallCameraController(this, this);
 }
 
+// 绑定世界层：交给基类 setScene()，清掉可能指向旧场景的 hover 指针，
+// 再把本视图的相机注入场景（场景据此接 viewChanged / wrapped 并做裁剪）。
 void PosterWallView::setWallScene(PosterWallScene *scene)
 {
     m_wallScene = scene;
@@ -45,6 +53,9 @@ void PosterWallView::setWallScene(PosterWallScene *scene)
         scene->setCamera(m_camera);
 }
 
+// 命中测试：QGraphicsView::items(scenePos) 只按 boundingRect 粗筛，
+// 这里再逐个 dynamic_cast 成 PosterCardItem 并用 shape() 精筛，
+// 避免圆角/外扩区域外的误命中；返回最上层命中的卡片或 nullptr。
 PosterCardItem *PosterWallView::cardAt(const QPoint &viewportPos) const
 {
     if (!scene())
@@ -60,6 +71,8 @@ PosterCardItem *PosterWallView::cardAt(const QPoint &viewportPos) const
     return nullptr;
 }
 
+// 只做一次命中测试并在目标变化时切换 setHovered(false/true)，
+// 同时把光标改成手型/张开手型。相同目标直接返回，避免逐帧触发动画。
 void PosterWallView::updateHoveredCard(const QPoint &viewportPos)
 {
     PosterCardItem *card = cardAt(viewportPos);
@@ -75,6 +88,7 @@ void PosterWallView::updateHoveredCard(const QPoint &viewportPos)
     viewport()->setCursor(card ? Qt::PointingHandCursor : Qt::OpenHandCursor);
 }
 
+// 清除悬停态；仅空闲态才复位光标（交互中光标由状态机控制，不能覆盖）。
 void PosterWallView::clearHoveredCard()
 {
     if (m_hoverItem)
@@ -84,6 +98,12 @@ void PosterWallView::clearHoveredCard()
         viewport()->setCursor(Qt::OpenHandCursor);
 }
 
+// 左键/中键按下：其他按键交基类。
+// 先复位本次交互的全部状态（起始点、样本、时钟）、停掉惯性滑行，
+// 再按以下优先级分派：
+//   中键或未命中卡片 → Panning（平移画布）
+//   编辑态且命中卡片 → DraggingCard（记录偏移、抬高 Z、发 draggingChanged）
+//   其余（普通点击卡片）→ PendingCard（等松键判定是否算一次点击）
 void PosterWallView::mousePressEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton && event->button() != Qt::MiddleButton) {
@@ -124,6 +144,13 @@ void PosterWallView::mousePressEvent(QMouseEvent *event)
     event->accept();
 }
 
+// 鼠标移动：
+//   空闲态只更新 hover（关键：惯性把画布带到静止指针下不算真实移动，
+//   因此不会误触发卡片 hover 动画）；
+//   交互态先算相对上一点的 delta 与是否超过系统拖拽阈值，再按状态分派：
+//     PendingCard 超阈值 → 升级为 Panning 并补一次 panByPixels；
+//     Panning → 平移并采样；
+//     DraggingCard → 目标点 = 场景点 + 按下偏移，可吸附后 setPos。
 void PosterWallView::mouseMoveEvent(QMouseEvent *event)
 {
     if (m_mode == Interaction::None) {
@@ -171,6 +198,13 @@ void PosterWallView::mouseMoveEvent(QMouseEvent *event)
     event->accept();
 }
 
+// 松键收尾：
+//   PendingCard 且未超过阈值且 shape 仍命中 → 把卡片 sceneBoundingRect
+//     映射回视口得到屏幕矩形，发 cardClicked 与 cardActivated（详情入口）；
+//     否则发 blankClicked。
+//   Panning → 估算释放速度，超过 40 才交给相机继续惯性滑行。
+//   DraggingCard → 位置真的变了才发 cardMoved，并把 Z 值降回 1。
+// 最后统一 finishInteraction() 并 accept()。
 void PosterWallView::mouseReleaseEvent(QMouseEvent *event)
 {
     if (m_mode == Interaction::None) {
@@ -221,6 +255,8 @@ void PosterWallView::mouseReleaseEvent(QMouseEvent *event)
     event->accept();
 }
 
+// 结束交互：复位状态机与全部临时指针/样本、恢复张开手型光标，
+// 若本次是拖卡则补发 draggingChanged(false) 让外部恢复抓图等开销动作。
 void PosterWallView::finishInteraction()
 {
     const bool wasDraggingCard = (m_mode == Interaction::DraggingCard);
@@ -233,6 +269,8 @@ void PosterWallView::finishInteraction()
         emit draggingChanged(false);
 }
 
+// 速度采样：记录 (elapsed 毫秒, 视口坐标)，最多保留 8 个；
+// 超过 2 个时把早于 160ms 的旧样本丢弃，保证速度只反映最近一小段手势。
 void PosterWallView::addSample(const QPoint &pos)
 {
     const qint64 now = m_dragClock.isValid() ? m_dragClock.elapsed() : 0;
@@ -243,6 +281,9 @@ void PosterWallView::addSample(const QPoint &pos)
         m_samples.removeFirst();
 }
 
+// 估算松手速度：从最早样本向前找一个距今至少 14ms 的样本，
+// 用「最后一点 - 该点」的位移乘 900/dt 得到像素/秒量级速度；
+// 样本不足或全都太新时返回零向量（即不产生惯性）。
 QPointF PosterWallView::releaseVelocity() const
 {
     if (m_samples.size() < 2)
@@ -261,6 +302,9 @@ QPointF PosterWallView::releaseVelocity() const
     return QPointF();
 }
 
+// 滚轮分派：Ctrl 修饰 → 以光标为锚按 1.18^steps 缩放（zoomAt）；
+// 否则当作平移量（优先 pixelDelta，其次 angleDelta*0.85），
+// Shift 修饰把纵向滚动转成横向，最后停惯性并 panByPixels。
 void PosterWallView::wheelEvent(QWheelEvent *event)
 {
     clearHoveredCard();
@@ -292,6 +336,8 @@ void PosterWallView::wheelEvent(QWheelEvent *event)
     QGraphicsView::wheelEvent(event);
 }
 
+// 视口尺寸变化会改变相机可见矩形与裁剪范围：清 hover、强制场景全量
+// 同步一次（不等逐帧边缘检测），并补发 viewChanged 通知其它订阅者。
 void PosterWallView::resizeEvent(QResizeEvent *event)
 {
     QGraphicsView::resizeEvent(event);
@@ -304,12 +350,15 @@ void PosterWallView::resizeEvent(QResizeEvent *event)
         emit m_camera->viewChanged();
 }
 
+// 指针离开视口：先清悬停态，再交给基类做默认处理。
 void PosterWallView::leaveEvent(QEvent *event)
 {
     clearHoveredCard();
     QGraphicsView::leaveEvent(event);
 }
 
+// 切换编辑模式：清 hover 以免旧高亮残留，并把标志同步给场景
+// （场景仅用它决定 drawForeground 是否画吸附网格）。
 void PosterWallView::setEditMode(bool edit)
 {
     if (m_editMode == edit)

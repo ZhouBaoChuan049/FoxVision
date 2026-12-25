@@ -6,6 +6,8 @@ namespace wall {
 
 namespace {
 
+// 构造暗色调色板：Folia 中性纸色（#F7F4EE），不用金色/彩色强调。
+// 面板带轻微透明，底色接近纯黑 #070707，遮罩 scrim 高度不透明。
 ThemePalette makeDark()
 {
     ThemePalette p;
@@ -34,6 +36,7 @@ ThemePalette makeDark()
     return p;
 }
 
+// 构造亮色调色板：暖白底 #FAFAF9 + 深墨字 #1C1917，与暗色形成对称。
 ThemePalette makeLight()
 {
     ThemePalette p;
@@ -61,6 +64,8 @@ ThemePalette makeLight()
     return p;
 }
 
+// 字体工厂：按候选字体族列表（按优先级回退）、像素字号、字重、绝对字距
+// 构造 QFont，并强制抗锯齿。mono 参数保留作语义标记（等宽由调用方设置 StyleHint）。
 QFont makeFont(const QStringList &families, int pixelSize, int weight, qreal spacing, bool mono)
 {
     QFont f;
@@ -76,18 +81,21 @@ QFont makeFont(const QStringList &families, int pixelSize, int weight, qreal spa
 
 } // namespace
 
+// 构造：以默认暗色调色板初始化 m_palette。
 ThemeManager::ThemeManager(QObject *parent)
     : QObject(parent)
 {
     applyPalette();
 }
 
+// 单例访问器：函数内静态对象。
 ThemeManager &ThemeManager::instance()
 {
     static ThemeManager s_instance;
     return s_instance;
 }
 
+// 设置明暗主题：相同则跳过；否则按 dark 选择 makeDark/makeLight 并广播 changed。
 void ThemeManager::setDark(bool dark)
 {
     if (m_palette.dark == dark)
@@ -96,16 +104,20 @@ void ThemeManager::setDark(bool dark)
     emit changed();
 }
 
+// 反转当前主题。
 void ThemeManager::toggle()
 {
     setDark(!m_palette.dark);
 }
 
+// 应用默认调色板（暗色）。
 void ThemeManager::applyPalette()
 {
     m_palette = makeDark();
 }
 
+// UI 字体：优先 Segoe UI Variable Text / Segoe UI / 微软雅黑 / 苹方等，
+// 覆盖 Windows/macOS/Linux 并回退到 DejaVu Sans，字号为设备无关像素。
 QFont ThemeManager::uiFont(int pixelSize, int weight, qreal letterSpacing)
 {
     static const QStringList families = {
@@ -120,6 +132,8 @@ QFont ThemeManager::uiFont(int pixelSize, int weight, qreal letterSpacing)
     return makeFont(families, pixelSize, weight, letterSpacing, false);
 }
 
+// 等宽字体：优先 Cascadia Mono / Consolas / JetBrains Mono，
+// 并设 StyleHint=Monospace 保证在缺字体时仍选到系统等宽字体。
 QFont ThemeManager::monoFont(int pixelSize, int weight, qreal letterSpacing)
 {
     static const QStringList families = {

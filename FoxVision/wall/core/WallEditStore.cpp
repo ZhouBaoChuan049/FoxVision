@@ -11,6 +11,7 @@
 
 namespace wall {
 
+// 返回应用数据目录下的 wall_layout.json，并用 QDir().mkpath 确保目录存在。
 QString WallEditStore::filePath()
 {
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -18,6 +19,9 @@ QString WallEditStore::filePath()
     return dir + QStringLiteral("/wall_layout.json");
 }
 
+// 读取编辑坐标：解析 JSON，仅当 version>=7 时才采用 cards 数组。
+// v6 及更早是"全正方形卡片"旧布局（pitch 160、周期不同），旧坐标会让卡片重叠、
+// 盖住通道或留空洞，故不做迁移，直接返回空表让模型回默认布局。
 QHash<int, QPointF> WallEditStore::load()
 {
     QHash<int, QPointF> out;
@@ -45,6 +49,8 @@ QHash<int, QPointF> WallEditStore::load()
     return out;
 }
 
+// 保存编辑坐标：按 id 排序后写成 {version:7, cards:[{id,x,y},...]} 的缩进 JSON；
+// 以 WriteOnly|Truncate 覆盖文件，打开失败返回 false。
 bool WallEditStore::save(const QHash<int, QPointF> &positions)
 {
     QJsonArray items;
@@ -70,6 +76,7 @@ bool WallEditStore::save(const QHash<int, QPointF> &positions)
     return true;
 }
 
+// 删除持久化文件，使下次启动回到默认布局。
 void WallEditStore::clear()
 {
     QFile::remove(filePath());

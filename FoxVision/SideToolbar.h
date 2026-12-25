@@ -7,6 +7,7 @@
 #include <QSize>
 
 class QButtonGroup;
+class QGraphicsOpacityEffect;
 class SideUserBadge;
 class SideToolButton;
 
@@ -55,6 +56,11 @@ public:
     // 恰好占据画布预留的那一列，放大缩小时与卡片同步。
     void setWallCamera(wall::WallCameraController *camera);
 
+    // 通道闭合进度（0=展开 / 1=完全隐藏）。由主窗口连到画布的 closureChanged，
+    // 因此工具栏渐隐收拢与两侧卡片合拢严格同帧，不会出现两套动画打架。
+    qreal collapseProgress() const { return m_collapse; }
+    void setCollapseProgress(qreal progress);
+
 private slots:
     // 相机状态变化：由「世界通道位置 + 当前相机」反算工具栏屏幕相位，
     // 横向 1:1 同步、纵向不动、缩放与回卷自动对齐。
@@ -63,6 +69,8 @@ private slots:
 signals:
     // 底部用户头像（含用户名）被点击：主窗口据此打开登录 / 注册交互层
     void avatarClicked();
+    // 顶部收起按钮被点击：主窗口据此启动工具栏通道合拢动画
+    void collapseRequested();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -83,6 +91,8 @@ private:
 
     QSize m_contentSize;     // 最近一次同步的内容区尺寸
     qreal m_pannedX = 0.0;   // 画布横向世界累计平移（视口像素，带符号）
+    qreal m_collapse = 0.0;  // 通道闭合进度：控制渐隐与收拢后的隐藏态
+    QGraphicsOpacityEffect *m_opacity = nullptr;
     wall::WallCameraController *m_wallCamera = nullptr;  // 只读查询 zoom，不持有
 };
 

@@ -89,6 +89,9 @@ public:
     void setTilt(qreal degrees);
 
     void setContent(const VideoInfoData &data, const QPixmap &cover);
+    // 过场动画起点：当前完整封面与卡片视觉外框（只读取）。
+    const QPixmap &coverPixmap() const { return m_cover; }
+    QRectF visualCardBox() const { return cardBox(); }
 
     // 冒烟诊断（廉价只读）
     qreal actionTilt() const;

@@ -16,7 +16,11 @@ QT_END_NAMESPACE
 
 class TitleBarWidget;
 class SideToolbarWidget;
+class LibraryHandle;
 class LoginOverlay;
+class PlayerPage;
+class PlayerTransition;
+class PlayerControlBar;
 class QTimer;
 class QPropertyAnimation;
 class QVariantAnimation;
@@ -42,6 +46,8 @@ private:
     void SetTopBar();
     // 左侧工具栏空白容器（Overlay，不参与内容区布局），见 SideToolbarWidget
     void SetSideToolbar();
+    // 顶部收起按钮：启动工具栏隐藏 + 两侧卡片合拢 + 书库书签滑出
+    void onToolbarCollapseRequested();
     // 登录 / 注册交互层（Overlay，挂在 contentWidget 上，不改动主布局）
     void SetLoginOverlay();
     // 点击左侧头像打开登录面板；期间停掉顶部栏轮询，避免抓图递归与多余开销
@@ -49,6 +55,15 @@ private:
     // 视频信息界面（Overlay，点击画布卡片后进入）
     void SetVideoInfoOverlay();
     void OpenVideoInfo(int id, const QRectF &contentRect);
+    // 视频播放页面（第一阶段：完全空白的独立 UI 类，挂在 contentWidget 上）
+    void SetPlayerPage();
+    // 第二阶段：过场动画由独立组件 PlayerTransition 接管展示时序，
+    // 主窗口只负责装配、状态编排与最终页面切换。
+    void OpenPlayerTransition();
+    // 左上角退出按钮：停止播放并启动与进入对称的「黑→亮封面→暗场→黑」退出过场。
+    void OpenExitTransition();
+    void OnPlaybackReady();
+    void ClosePlayerPage();
     // 主界面背景：等比铺满后居中裁剪，不拉伸变形
     void UpdateBackground();
     // 内容区圆角裁剪：最大化/全屏时取消，正常态只裁内容，不裁外围阴影
@@ -97,8 +112,13 @@ private:
     QPoint m_dragOffset;      // 鼠标全局位置与窗口左上角的偏移
     TitleBarWidget *m_titleBar = nullptr;
     SideToolbarWidget *m_sideToolbar = nullptr;  // 左侧工具栏空白容器（Overlay，不参与布局）
+    LibraryHandle *m_libraryHandle = nullptr;    // 收拢后滑出的「书库」小书签
     LoginOverlay *m_loginOverlay = nullptr;      // 登录 / 注册交互层（Overlay，默认隐藏）
     wall::VideoInfoOverlay *m_videoInfoOverlay = nullptr;  // 视频信息界面（Overlay，默认隐藏）
+    PlayerPage *m_playerPage = nullptr;          // 视频播放页面（第一阶段空白，默认隐藏）
+    PlayerTransition *m_playerTransition = nullptr;  // 第二阶段过场动画（独立组件，默认隐藏）
+    PlayerControlBar *m_playerControlBar = nullptr; // 旧极简占位控制栏（常态不显示）
+    int m_currentCatalogIndex = 0;    // 当前打开卡片对应的 VideoCatalog 资源套下标 0..8
     QTimer *m_hideDelayTimer = nullptr;  // 顶部栏隐藏延迟（避免鼠标快速移动闪烁）
     QTimer *m_hoverPollTimer = nullptr;  // 顶部栏显隐轮询定时器
     QElapsedTimer m_backdropRefreshClock; // 限制实时毛玻璃抓图频率，避免影响画布帧率
